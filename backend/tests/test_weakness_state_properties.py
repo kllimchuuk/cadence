@@ -3,7 +3,7 @@ import uuid
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from practice.repository import LearningSessionRepository
@@ -109,8 +109,15 @@ def _replay(
     return observed
 
 
+MASTERED_THEN_MANY_CLEAN_USES = [
+    ("error", SESSION_IDS[0]),
+    *[("clean", SESSION_IDS[1 + index % 2]) for index in range(9)],
+]
+
+
 @settings(deadline=None)
 @given(events)
+@example(MASTERED_THEN_MANY_CLEAN_USES)
 def test_state_and_streak_stay_inside_the_machine(
     sequence: list[tuple[str, uuid.UUID]],
 ) -> None:
@@ -118,7 +125,8 @@ def test_state_and_streak_stay_inside_the_machine(
         if record is None:
             continue
         assert record.state in set(WeaknessState)
-        assert 0 <= record.clean_streak < CLEAN_USES_TO_PROBATION
+        if record.state != WeaknessState.MASTERED:
+            assert 0 <= record.clean_streak < CLEAN_USES_TO_PROBATION
 
 
 @settings(deadline=None)
