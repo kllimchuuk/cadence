@@ -56,3 +56,13 @@ Basis: owner's decision in the session of 2026-11-25, after reading "Steering Cl
    Supersedes: item 3 of 2026-11-24, which named Sonnet 5.5 for every commit.
 9. **Not adopted:** a commit gate that requires a review or verify run in the session, a stamp of the verification method on every commit, several reviewers in parallel, and Spec Kit or Kiro. For one developer they add process without catching more; the source itself finds tuning one reviewer better than stacking reviewers.
 10. **Deferred:** property tests for the weakness state machine (I3) with Hypothesis need their own DECISIONS entry as a new dependency and go in a separate PR; LLM evals built from 20-50 real transcripts, with capability and regression sets kept apart, go into the evals slice.
+
+## 2026-11-27 - Close the review follow-ups: SDK retries, atomic ingestion, property tests for I3
+
+Basis: owner's decision in the session of 2026-11-27; the three items go into one PR.
+
+1. **Only our retries apply to Gemini.** `LLMClientFactory` builds the `google-genai` client with `HttpRetryOptions(attempts=1)`. The SDK retried 429/5xx inside our `asyncio.timeout`, so a 503 surfaced as "no response within 30s" and its retries stacked on ours (I9). The embedding client and the LangGraph retry policy stay the only retries.
+2. **Ingestion replaces the corpus atomically.** `ContentIngestionService` embeds every batch first, then upserts and runs `delete_except` in one transaction with a single commit. A run that fails while embedding writes nothing, so the old and new versions of an edited entry never sit in `content_chunks` together (SPEC §8).
+   Why: batch commits left a window after a failed run in which `briefing` could retrieve both versions. The cost is that the embeddings of a failed run are redone on the next one; the corpus is small and the embedding client already retries.
+   Rejected: a run-version marker read by `briefing`; it needs a migration and more than the corpus justifies.
+

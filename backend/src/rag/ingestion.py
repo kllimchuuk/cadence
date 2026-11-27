@@ -42,8 +42,13 @@ class ContentIngestionService:
             pending[start : start + INGESTION_BATCH_SIZE]
             for start in range(0, len(pending), INGESTION_BATCH_SIZE)
         ]
-        for batch in batches:
-            await self._ingest_batch(batch)
+        embedded = [
+            item for batch in batches for item in await self._embed_batch(batch)
+        ]
+        for start in range(0, len(embedded), INGESTION_BATCH_SIZE):
+            await self._repository.upsert_many(
+                embedded[start : start + INGESTION_BATCH_SIZE]
+            )
         removed = await self._repository.delete_except(by_hash.keys())
         await self._commit()
 
@@ -54,14 +59,11 @@ class ContentIngestionService:
             batches=len(batches),
         )
 
-    async def _ingest_batch(self, batch: Sequence[ContentEntry]) -> None:
+    async def _embed_batch(self, batch: Sequence[ContentEntry]) -> list[EmbeddedEntry]:
         vectors = await self._embedder.embed_documents(
             [EmbeddingDocument(entry.title, entry.content) for entry in batch]
         )
-        await self._repository.upsert_many(
-            [
-                EmbeddedEntry(entry, vector, self._embedder.model)
-                for entry, vector in zip(batch, vectors, strict=True)
-            ]
-        )
-        await self._commit()
+        return [
+            EmbeddedEntry(entry, vector, self._embedder.model)
+            for entry, vector in zip(batch, vectors, strict=True)
+        ]

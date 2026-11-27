@@ -89,7 +89,7 @@ Feedback dimensions for v1: grammar accuracy, vocabulary range and gaps, fluency
 
 ## 8. RAG
 
-Two corpora, both solving a real problem: (1) authentic scenario content per scenario type, so the agent does not improvise from nothing; (2) a grammar reference, so the report explains errors from a real reference and not from the model's memory. Ingestion is committed in batches with retry. The corpus owns the closed `skill_key` vocabulary.
+Two corpora, both solving a real problem: (1) authentic scenario content per scenario type, so the agent does not improvise from nothing; (2) a grammar reference, so the report explains errors from a real reference and not from the model's memory. Ingestion embeds in batches with retry and replaces the stored corpus in one transaction. The corpus owns the closed `skill_key` vocabulary.
 
 ## 9. MCP
 

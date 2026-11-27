@@ -138,7 +138,7 @@ async def test_identical_entries_in_the_source_are_stored_once(
 
 
 @pytest.mark.asyncio
-async def test_entries_are_embedded_and_committed_batch_by_batch(
+async def test_entries_are_embedded_batch_by_batch_and_committed_once(
     repository: ContentChunkRepository, embedder: FakeEmbeddingClient
 ) -> None:
     entries = [_grammar(f"skill_{index}") for index in range(INGESTION_BATCH_SIZE + 1)]
@@ -151,11 +151,11 @@ async def test_entries_are_embedded_and_committed_batch_by_batch(
         INGESTION_BATCH_SIZE,
         1,
     ]
-    assert commit.count == 3
+    assert commit.count == 1
 
 
 @pytest.mark.asyncio
-async def test_a_failure_keeps_the_committed_batches_and_removes_nothing(
+async def test_a_failure_leaves_the_stored_corpus_untouched(
     repository: ContentChunkRepository,
 ) -> None:
     stale = _grammar("stale")
@@ -168,7 +168,5 @@ async def test_a_failure_keeps_the_committed_batches_and_removes_nothing(
             entries
         )
 
-    stored = set(await repository.get_embedding_models())
-    assert stale.content_hash in stored
-    assert len(stored) == 1 + INGESTION_BATCH_SIZE
-    assert commit.count == 1
+    assert set(await repository.get_embedding_models()) == {stale.content_hash}
+    assert commit.count == 0
