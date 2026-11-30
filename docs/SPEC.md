@@ -89,7 +89,7 @@ Feedback dimensions for v1: grammar accuracy, vocabulary range and gaps, fluency
 
 ## 8. RAG
 
-Two corpora, both solving a real problem: (1) authentic scenario content per scenario type, so the agent does not improvise from nothing; (2) a grammar reference, so the report explains errors from a real reference and not from the model's memory. Ingestion is committed in batches with retry. The corpus owns the closed `skill_key` vocabulary.
+Two corpora, both solving a real problem: (1) authentic scenario content per scenario type, so the agent does not improvise from nothing; (2) a grammar reference, so the report explains errors from a real reference and not from the model's memory. Ingestion embeds in batches with retry and replaces the stored corpus in one transaction. The corpus owns the closed `skill_key` vocabulary.
 
 ## 9. MCP
 
@@ -128,11 +128,12 @@ Flat feature packages under `backend/src`, run with `PYTHONPATH=src`: `auth`, `u
 | Invariant | Test |
 |---|---|
 | I1 | `test_a_session_is_not_visible_to_another_user`, `test_a_weakness_is_not_visible_to_another_user`, `test_a_persona_memory_is_not_visible_to_another_user`, `test_an_analysis_is_not_visible_to_another_user`, `test_progress_is_not_visible_to_another_user`; the AST guard `test_repositories_scope_by_user.py` |
-| I2, I3 | `test_enough_clean_sessions_advance_active_to_probation_to_mastered`, `test_an_error_reopens_a_mastered_weakness` |
+| I2, I3 | `test_enough_clean_sessions_advance_active_to_probation_to_mastered`, `test_an_error_reopens_a_mastered_weakness`; the Hypothesis properties in `test_weakness_state_properties.py` |
 | I5 | `test_a_failed_analysis_leaves_the_conversation_completed` |
 | I7 | `test_analysis_evidence.py`, e.g. `test_facts_are_checked_and_unquoted_items_are_dropped` |
 | I8 | `test_skill_keys.py`, `test_recording_an_error_with_an_unknown_skill_key_is_rejected` |
-| I4, I6, I9, I10 | not yet pinned by a named test; the first review of each slice that touches them adds one |
+| I9 | `test_a_rate_limit_or_server_error_is_reported_as_unavailable`, `test_briefing_recovers_from_a_transient_llm_failure`, `test_sdk_retries_are_disabled_so_only_ours_apply` |
+| I4, I6, I10 | not yet pinned by a named test; the first review of each slice that touches them adds one |
 
 Other checks: `black --check`, `flake8` and the whole `pytest` suite are green.
 
