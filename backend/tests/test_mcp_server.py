@@ -12,6 +12,7 @@ from mcp.client import Client
 from mcp.client.streamable_http import streamable_http_client
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from mcp_server.caller_token import CallerTokens
 from mcp_server.client import McpToolClient
 from mcp_server.exceptions import McpUnavailableError
 from mcp_server.server import build_mcp_app
@@ -27,6 +28,7 @@ from weaknesses.repository import WeaknessRecordRepositoryImpl
 from tests.fakes import FakeEmbeddingClient, fake_embedding
 
 TOKEN = "service-token"
+CALLER_TOKENS = CallerTokens("caller-key", max_age_seconds=60)
 MODEL = "embedding-model"
 STARTUP_TIMEOUT_SECONDS = 5
 
@@ -57,7 +59,7 @@ async def server_url(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> AsyncIterator[str]:
     tools = CadenceTools(session_factory, FakeEmbeddingClient(MODEL))
-    app = build_mcp_app(tools, TOKEN)
+    app = build_mcp_app(tools, TOKEN, CALLER_TOKENS)
     server = uvicorn.Server(
         uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning")
     )
@@ -80,7 +82,7 @@ def _headers(
     if token is not None:
         headers["authorization"] = f"Bearer {token}"
     if user is not None:
-        headers["x-user-id"] = str(user)
+        headers["x-caller-token"] = CALLER_TOKENS.issue(user)
     return headers
 
 
@@ -166,13 +168,21 @@ async def test_persona_memory_comes_from_the_caller_in_the_header(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("user_header", [None, "not-a-uuid"])
+@pytest.mark.parametrize(
+    "user_header",
+    [
+        None,
+        "not-a-token",
+        str(uuid.uuid4()),
+        CallerTokens("other-key", max_age_seconds=60).issue(uuid.uuid4()),
+    ],
+)
 async def test_a_learner_tool_without_a_valid_caller_is_an_error(
     server_url: str, user_header: str | None
 ) -> None:
     headers = _headers()
     if user_header is not None:
-        headers["x-user-id"] = user_header
+        headers["x-caller-token"] = user_header
 
     result = await _call(server_url, headers, "get_active_weaknesses", {})
 
@@ -214,7 +224,7 @@ async def test_the_client_returns_only_the_callers_weaknesses(
     await WeaknessRecordRepositoryImpl(session).create(
         user_id, WeaknessCategory.GRAMMAR, "irregular_past_forms"
     )
-    client = McpToolClient(server_url, TOKEN)
+    client = McpToolClient(server_url, TOKEN, CALLER_TOKENS)
 
     mine = await client.get_active_weaknesses(user_id)
     theirs = await client.get_active_weaknesses(other_user_id)
@@ -233,7 +243,7 @@ async def test_the_client_returns_persona_memory_or_none(
     await PersonaMemoryRepositoryImpl(session).create(
         user_id, "job_interview", ["Works as a nurse"]
     )
-    client = McpToolClient(server_url, TOKEN)
+    client = McpToolClient(server_url, TOKEN, CALLER_TOKENS)
 
     mine = await client.get_persona_memory(user_id, "job_interview")
     theirs = await client.get_persona_memory(other_user_id, "job_interview")
@@ -255,7 +265,7 @@ async def test_the_client_returns_corpus_content(
     await ContentChunkRepositoryImpl(session).upsert_many(
         [EmbeddedEntry(entry, fake_embedding("Articles"), MODEL)]
     )
-    client = McpToolClient(server_url, TOKEN)
+    client = McpToolClient(server_url, TOKEN, CALLER_TOKENS)
 
     rules = await client.search_grammar_reference(["articles"])
     scenario = await client.search_scenario_content("job_interview", "anything", 5)
@@ -269,7 +279,9 @@ async def test_a_wrong_token_is_reported_as_unavailable(
     server_url: str, user_id: uuid.UUID
 ) -> None:
     with pytest.raises(McpUnavailableError):
-        await McpToolClient(server_url, "not-the-token").get_active_weaknesses(user_id)
+        await McpToolClient(
+            server_url, "not-the-token", CALLER_TOKENS
+        ).get_active_weaknesses(user_id)
 
 
 @pytest.mark.asyncio
@@ -277,9 +289,9 @@ async def test_an_unreachable_server_is_reported_as_unavailable(
     user_id: uuid.UUID,
 ) -> None:
     with pytest.raises(McpUnavailableError):
-        await McpToolClient("http://127.0.0.1:9/mcp", TOKEN).get_active_weaknesses(
-            user_id
-        )
+        await McpToolClient(
+            "http://127.0.0.1:9/mcp", TOKEN, CALLER_TOKENS
+        ).get_active_weaknesses(user_id)
 
 
 @pytest.mark.asyncio
@@ -297,7 +309,7 @@ async def test_every_tool_has_a_description_for_the_model(server_url: str) -> No
 async def test_the_grammar_tool_offers_only_the_closed_skill_vocabulary(
     server_url: str,
 ) -> None:
-    specs = await McpToolClient(server_url, TOKEN).list_tools(
+    specs = await McpToolClient(server_url, TOKEN, CALLER_TOKENS).list_tools(
         ["search_grammar_reference"]
     )
 
@@ -335,7 +347,7 @@ async def test_the_scenario_search_limit_is_bounded(
 
 @pytest.mark.asyncio
 async def test_the_client_lists_only_the_requested_tools(server_url: str) -> None:
-    specs = await McpToolClient(server_url, TOKEN).list_tools(
+    specs = await McpToolClient(server_url, TOKEN, CALLER_TOKENS).list_tools(
         ["get_active_weaknesses", "search_grammar_reference"]
     )
 
@@ -353,7 +365,7 @@ async def test_the_client_can_call_a_tool_by_name(
         user_id, WeaknessCategory.GRAMMAR, "irregular_past_forms"
     )
 
-    result = await McpToolClient(server_url, TOKEN).call_tool(
+    result = await McpToolClient(server_url, TOKEN, CALLER_TOKENS).call_tool(
         "get_active_weaknesses", {}, user_id
     )
 
@@ -366,8 +378,10 @@ async def test_every_tool_call_is_logged_with_the_caller_but_not_the_query(
 ) -> None:
     caplog.set_level(logging.INFO, logger="mcp_server.server")
 
-    await McpToolClient(server_url, TOKEN).get_persona_memory(user_id, "job_interview")
-    await McpToolClient(server_url, TOKEN).search_scenario_content(
+    await McpToolClient(server_url, TOKEN, CALLER_TOKENS).get_persona_memory(
+        user_id, "job_interview"
+    )
+    await McpToolClient(server_url, TOKEN, CALLER_TOKENS).search_scenario_content(
         "job_interview", "a private fact about the learner", 5
     )
 

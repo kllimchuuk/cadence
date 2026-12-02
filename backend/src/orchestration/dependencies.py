@@ -10,6 +10,7 @@ from config import Settings
 from core.database import get_session_factory
 from llm.dependencies import get_llm_client_factory
 from llm.factory import LLMClientFactory
+from mcp_server.caller_token import CALLER_TOKEN_MAX_AGE_SECONDS, CallerTokens
 from mcp_server.client import AnalysisToolGateway, McpToolClient
 from orchestration.analysis_runner import SessionAnalysisRunner
 from orchestration.context import AnalysisRuntimeContext, ConversationRuntimeContext
@@ -27,7 +28,11 @@ def get_analysis_graph(conn: HTTPConnection) -> CompiledStateGraph:
 def get_tool_gateway(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> AnalysisToolGateway:
-    return McpToolClient(settings.MCP_SERVER_URL, settings.MCP_SERVICE_TOKEN)
+    return McpToolClient(
+        settings.MCP_SERVER_URL,
+        settings.MCP_SERVICE_TOKEN,
+        CallerTokens(settings.SECRET_KEY, CALLER_TOKEN_MAX_AGE_SECONDS),
+    )
 
 
 def get_conversation_runtime_context(

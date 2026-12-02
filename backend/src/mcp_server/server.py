@@ -11,7 +11,7 @@ from starlette.datastructures import Headers
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from mcp_server.exceptions import MissingCallerError
+from mcp_server.caller_token import CallerTokens
 from mcp_server.schemas import (
     ActiveWeakness,
     GrammarRuleView,
@@ -21,7 +21,7 @@ from mcp_server.schemas import (
 from mcp_server.tools import CadenceTools
 from weaknesses.skill_keys import GrammarSkillKey
 
-CALLER_HEADER = "x-user-id"
+CALLER_HEADER = "x-caller-token"
 MAX_SKILL_KEYS = 10
 MAX_CONTENT_LIMIT = 20
 
@@ -49,18 +49,15 @@ class ServiceTokenMiddleware:
         await self._app(scope, receive, send)
 
 
-def caller_of(ctx: Context) -> uuid.UUID:
-    try:
-        return uuid.UUID((ctx.headers or {}).get(CALLER_HEADER, ""))
-    except ValueError:
-        raise MissingCallerError()
+def caller_of(ctx: Context, caller_tokens: CallerTokens) -> uuid.UUID:
+    return caller_tokens.verify((ctx.headers or {}).get(CALLER_HEADER, ""))
 
 
 def log_call(tool: str, user_id: uuid.UUID | None, **arguments: object) -> None:
     logger.info("mcp tool=%s user=%s arguments=%s", tool, user_id, arguments)
 
 
-def build_mcp_server(tools: CadenceTools) -> MCPServer:
+def build_mcp_server(tools: CadenceTools, caller_tokens: CallerTokens) -> MCPServer:
     server = MCPServer("cadence")
 
     @server.tool(
@@ -105,7 +102,7 @@ def build_mcp_server(tools: CadenceTools) -> MCPServer:
         )
     )
     async def get_active_weaknesses(ctx: Context) -> list[ActiveWeakness]:
-        user_id = caller_of(ctx)
+        user_id = caller_of(ctx, caller_tokens)
         log_call("get_active_weaknesses", user_id)
         return await tools.get_active_weaknesses(user_id)
 
@@ -119,14 +116,16 @@ def build_mcp_server(tools: CadenceTools) -> MCPServer:
     async def get_persona_memory(
         scenario_id: str, ctx: Context
     ) -> PersonaMemoryView | None:
-        user_id = caller_of(ctx)
+        user_id = caller_of(ctx, caller_tokens)
         log_call("get_persona_memory", user_id, scenario_id=scenario_id)
         return await tools.get_persona_memory(user_id, scenario_id)
 
     return server
 
 
-def build_mcp_app(tools: CadenceTools, service_token: str) -> Starlette:
-    app = build_mcp_server(tools).streamable_http_app()
+def build_mcp_app(
+    tools: CadenceTools, service_token: str, caller_tokens: CallerTokens
+) -> Starlette:
+    app = build_mcp_server(tools, caller_tokens).streamable_http_app()
     app.add_middleware(ServiceTokenMiddleware, token=service_token)
     return app

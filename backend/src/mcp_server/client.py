@@ -8,6 +8,7 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.shared.exceptions import MCPError
 
 from llm.client import ToolSpec
+from mcp_server.caller_token import CallerTokens
 from mcp_server.exceptions import McpToolError, McpUnavailableError
 from mcp_server.schemas import (
     ActiveWeakness,
@@ -45,9 +46,12 @@ class AnalysisToolGateway(CadenceToolGateway, Protocol):
 
 
 class McpToolClient:
-    def __init__(self, url: str, service_token: str) -> None:
+    def __init__(
+        self, url: str, service_token: str, caller_tokens: CallerTokens
+    ) -> None:
         self._url = url
         self._service_token = service_token
+        self._caller_tokens = caller_tokens
 
     async def search_scenario_content(
         self, scenario_id: str, query: str, limit: int
@@ -101,7 +105,7 @@ class McpToolClient:
     def _headers(self, user_id: uuid.UUID | None = None) -> dict[str, str]:
         headers = {"authorization": f"Bearer {self._service_token}"}
         if user_id is not None:
-            headers[CALLER_HEADER] = str(user_id)
+            headers[CALLER_HEADER] = self._caller_tokens.issue(user_id)
         return headers
 
     async def _call(
