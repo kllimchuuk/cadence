@@ -1,4 +1,5 @@
 import json
+import logging
 import uuid
 
 import pytest
@@ -585,3 +586,22 @@ async def test_a_tool_error_is_handed_back_to_the_model_not_raised(
     await _analyse(session_id, user_id, session_factory, llm)
 
     assert "error" in llm.tool_results[0]
+
+
+@pytest.mark.asyncio
+async def test_the_tool_calls_the_model_chooses_are_logged(
+    session_factory: async_sessionmaker[AsyncSession],
+    user_id: uuid.UUID,
+    session_id: uuid.UUID,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO, logger="orchestration.analysis_tools")
+    llm = FakeLLMClient(tool_calls=[grammar_lookup("irregular_past_forms")])
+
+    await _analyse(session_id, user_id, session_factory, llm)
+
+    lines = [record.getMessage() for record in caplog.records]
+    assert any(
+        "search_grammar_reference" in line and "irregular_past_forms" in line
+        for line in lines
+    )

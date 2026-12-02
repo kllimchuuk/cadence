@@ -1,3 +1,4 @@
+import logging
 import uuid
 from typing import Any
 
@@ -10,6 +11,8 @@ WEAKNESSES_TOOL = "get_active_weaknesses"
 GRAMMAR_TOOL = "search_grammar_reference"
 ANALYSIS_TOOL_NAMES = (WEAKNESSES_TOOL, GRAMMAR_TOOL)
 
+logger = logging.getLogger(__name__)
+
 
 class AnalysisToolRun:
     def __init__(self, gateway: AnalysisToolGateway, user_id: uuid.UUID) -> None:
@@ -19,6 +22,9 @@ class AnalysisToolRun:
         self._rules: dict[str, GrammarRuleView] = {}
 
     async def execute(self, call: ToolCall) -> dict[str, Any]:
+        logger.info(
+            "analysis tool call name=%s arguments=%s", call.name, call.arguments
+        )
         if call.name not in ANALYSIS_TOOL_NAMES:
             return {
                 "error": f"Unknown tool {call.name}. "
