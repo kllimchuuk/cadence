@@ -34,7 +34,7 @@ class Settings(BaseSettings):
     def _require_a_secret_key(self) -> "Settings":
         if not self.SECRET_KEY:
             raise ValueError(
-                "SECRET_KEY must be set — it signs the OAuth state cookie."
+                "SECRET_KEY must be set — it signs the OAuth state cookie and the MCP caller tokens."
             )
         return self
 

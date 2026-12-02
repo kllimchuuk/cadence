@@ -34,12 +34,15 @@ from rag.models import Corpus
 from rag.repository import ContentChunkRepositoryImpl
 from scenarios.config import get_scenario
 from users.repository import UserRepositoryImpl
+from mcp_server.schemas import MAX_SKILL_KEYS
 from weaknesses.models import WeaknessCategory, WeaknessState
+from weaknesses.skill_keys import SKILL_VOCABULARY
 from weaknesses.repository import WeaknessRecordRepositoryImpl
 
 from tests.fakes import (
     FakeEmbeddingClient,
     FakeLLMClient,
+    FlakyListToolsTools,
     InProcessAnalysisTools,
     SequencedAnalysisLLMClient,
     analysis_result,
@@ -510,6 +513,11 @@ class RecordingTools(InProcessAnalysisTools):
     def __init__(self, *args: object) -> None:
         super().__init__(*args)
         self.calls: list[tuple[str, object]] = []
+        self.called_tool_names: list[str] = []
+
+    async def call_tool(self, name, arguments, user_id):
+        self.called_tool_names.append(name)
+        return await super().call_tool(name, arguments, user_id)
 
     async def get_active_weaknesses(self, user_id: uuid.UUID):
         self.calls.append(("get_active_weaknesses", user_id))
@@ -571,8 +579,8 @@ async def test_a_call_to_a_tool_outside_the_analysis_set_is_refused(
 
     await _analyse(session_id, user_id, session_factory, llm, tools)
 
-    assert "error" in llm.tool_results[0]
-    assert ("get_persona_memory", user_id) not in tools.calls
+    assert "Unknown tool" in llm.tool_results[0]["error"]
+    assert tools.called_tool_names == []
 
 
 @pytest.mark.asyncio
@@ -605,3 +613,59 @@ async def test_the_tool_calls_the_model_chooses_are_logged(
         "search_grammar_reference" in line and "irregular_past_forms" in line
         for line in lines
     )
+
+
+@pytest.mark.asyncio
+async def test_more_tracked_skills_than_one_lookup_allows_still_get_their_rules(
+    session: AsyncSession,
+    session_factory: async_sessionmaker[AsyncSession],
+    user_id: uuid.UUID,
+    session_id: uuid.UUID,
+) -> None:
+    keys = sorted(SKILL_VOCABULARY[WeaknessCategory.GRAMMAR])[: MAX_SKILL_KEYS + 1]
+    for key in keys:
+        await _store_grammar_rule(session, key, key, f"rule for {key}")
+        await WeaknessRecordRepositoryImpl(session).create(
+            user_id, WeaknessCategory.GRAMMAR, key
+        )
+    llm = FakeLLMClient()
+
+    await _analyse(session_id, user_id, session_factory, llm)
+
+    instruction = llm.requests[1].system_instruction
+    assert all(f"rule for {key}" in instruction for key in keys)
+
+
+@pytest.mark.asyncio
+async def test_a_transient_tool_server_failure_is_retried(
+    session_factory: async_sessionmaker[AsyncSession],
+    user_id: uuid.UUID,
+    session_id: uuid.UUID,
+) -> None:
+    tools = FlakyListToolsTools(session_factory, FakeEmbeddingClient(), fail_times=1)
+
+    result = await _analyse(
+        session_id, user_id, session_factory, FakeLLMClient(), tools
+    )
+
+    assert tools.list_calls == 2
+    assert result["focus_points"]
+
+
+@pytest.mark.asyncio
+async def test_a_refused_call_does_not_put_its_arguments_in_the_log(
+    session_factory: async_sessionmaker[AsyncSession],
+    user_id: uuid.UUID,
+    session_id: uuid.UUID,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO, logger="orchestration.analysis_tools")
+    llm = FakeLLMClient(
+        tool_calls=[
+            ToolCall("x", "search_scenario_content", {"query": "a private sentence"})
+        ]
+    )
+
+    await _analyse(session_id, user_id, session_factory, llm)
+
+    assert "private sentence" not in caplog.text

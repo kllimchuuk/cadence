@@ -5,7 +5,7 @@ from typing import Any
 from llm.client import ToolCall
 from mcp_server.client import AnalysisToolGateway
 from mcp_server.exceptions import McpToolError
-from mcp_server.schemas import ActiveWeakness, GrammarRuleView
+from mcp_server.schemas import MAX_SKILL_KEYS, ActiveWeakness, GrammarRuleView
 
 WEAKNESSES_TOOL = "get_active_weaknesses"
 GRAMMAR_TOOL = "search_grammar_reference"
@@ -22,14 +22,15 @@ class AnalysisToolRun:
         self._rules: dict[str, GrammarRuleView] = {}
 
     async def execute(self, call: ToolCall) -> dict[str, Any]:
-        logger.info(
-            "analysis tool call name=%s arguments=%s", call.name, call.arguments
-        )
         if call.name not in ANALYSIS_TOOL_NAMES:
+            logger.info("analysis tool call refused name=%s", call.name)
             return {
                 "error": f"Unknown tool {call.name}. "
                 f"Use one of: {', '.join(ANALYSIS_TOOL_NAMES)}."
             }
+        logger.info(
+            "analysis tool call name=%s arguments=%s", call.name, call.arguments
+        )
         try:
             result = await self._gateway.call_tool(
                 call.name, call.arguments, self._user_id
@@ -42,11 +43,12 @@ class AnalysisToolRun:
     async def complete(self) -> tuple[list[ActiveWeakness], list[GrammarRuleView]]:
         if self._weaknesses is None:
             self._weaknesses = await self._gateway.get_active_weaknesses(self._user_id)
-        missing = {weakness.skill_key for weakness in self._weaknesses} - set(
-            self._rules
+        missing = sorted(
+            {weakness.skill_key for weakness in self._weaknesses} - set(self._rules)
         )
-        if missing:
-            for rule in await self._gateway.search_grammar_reference(missing):
+        for start in range(0, len(missing), MAX_SKILL_KEYS):
+            batch = missing[start : start + MAX_SKILL_KEYS]
+            for rule in await self._gateway.search_grammar_reference(batch):
                 self._rules[rule.skill_key] = rule
         return self._weaknesses, [self._rules[key] for key in sorted(self._rules)]
 

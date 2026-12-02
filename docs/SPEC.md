@@ -112,7 +112,7 @@ Deferred until a real trigger, not scheduled: episodic persona memory, an in-cha
 
 ## 11. Repository layout and rules
 
-Flat feature packages under `backend/src`, run with `PYTHONPATH=src`: `auth`, `users`, `practice`, `analysis`, `weaknesses`, `persona`, `progress`, `rag`, `scenarios`, `llm`, `orchestration`, `realtime`, `core`.
+Flat feature packages under `backend/src`, run with `PYTHONPATH=src`: `auth`, `users`, `practice`, `analysis`, `weaknesses`, `persona`, `progress`, `rag`, `scenarios`, `llm`, `mcp_server`, `orchestration`, `realtime`, `core`.
 
 1. A feature package holds `models.py`, `repository.py`, `service.py`, `schemas.py`, `exceptions.py` and `router.py` only when it exposes HTTP.
 2. Router -> service -> repository. Routers hold no logic, even `/health`. Services receive repositories through `Depends(get_x_repository)`, never by building `XRepositoryImpl(session)` in a dependency.

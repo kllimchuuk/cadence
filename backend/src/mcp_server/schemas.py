@@ -1,5 +1,7 @@
 from pydantic import BaseModel
 
+MAX_SKILL_KEYS = 10
+
 
 class ActiveWeakness(BaseModel):
     category: str

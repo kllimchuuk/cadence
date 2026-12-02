@@ -25,6 +25,7 @@ from users.repository import UserRepositoryImpl
 from tests.fakes import (
     FakeEmbeddingClient,
     FakeLLMClient,
+    FlakyPersonaTools,
     HangingContentTools,
     UnavailableContentTools,
     fake_embedding,
@@ -192,3 +193,17 @@ async def test_briefing_gives_up_on_a_slow_embedding_instead_of_hanging(
     )
 
     assert "<reference>" not in result["system_prompt"]
+
+
+@pytest.mark.asyncio
+async def test_briefing_recovers_when_the_tool_server_blips_once(
+    session: AsyncSession,
+    session_factory: async_sessionmaker[AsyncSession],
+    user_id: uuid.UUID,
+) -> None:
+    tools = FlakyPersonaTools(session_factory, FakeEmbeddingClient())
+
+    result = await _run_briefing(session, session_factory, user_id, tools)
+
+    assert tools.persona_calls == 2
+    assert result["transcript"][0] == {"role": "assistant", "content": "Hi!"}

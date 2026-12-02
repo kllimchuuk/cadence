@@ -19,8 +19,10 @@ from llm.client import ChatMessage, ToolCall, ToolExecutor, ToolSpec
 from llm.exceptions import LLMResponseError, LLMUnavailableError
 from llm.embeddings import EMBEDDING_DIMENSIONS, EmbeddingDocument
 from mcp_server.exceptions import McpToolError, McpUnavailableError
-from mcp_server.schemas import ScenarioContent
+from mcp_server.schemas import MAX_SKILL_KEYS, ScenarioContent
 from mcp_server.tools import CadenceTools
+from weaknesses.models import WeaknessCategory
+from weaknesses.skill_keys import SKILL_VOCABULARY
 
 
 def reply_deltas(reply: str) -> list[str]:
@@ -240,6 +242,13 @@ class InProcessAnalysisTools(CadenceTools):
         specs = [WEAKNESS_TOOL_SPEC, GRAMMAR_TOOL_SPEC]
         return [spec for spec in specs if spec.name in names]
 
+    async def search_grammar_reference(self, skill_keys):
+        keys = list(skill_keys)
+        vocabulary = SKILL_VOCABULARY[WeaknessCategory.GRAMMAR]
+        if not 1 <= len(keys) <= MAX_SKILL_KEYS or not set(keys) <= vocabulary:
+            raise McpToolError("search_grammar_reference")
+        return await super().search_grammar_reference(keys)
+
     async def call_tool(self, name: str, arguments: dict, user_id: uuid.UUID) -> object:
         if name == "get_active_weaknesses":
             found = await self.get_active_weaknesses(user_id)
@@ -247,6 +256,39 @@ class InProcessAnalysisTools(CadenceTools):
             if not isinstance(arguments.get("skill_keys"), list):
                 raise McpToolError(name)
             found = await self.search_grammar_reference(arguments["skill_keys"])
+        elif name == "get_persona_memory":
+            memory = await self.get_persona_memory(user_id, arguments["scenario_id"])
+            return None if memory is None else memory.model_dump(mode="json")
         else:
             raise McpToolError(name)
         return [item.model_dump(mode="json") for item in found]
+
+
+class FlakyListToolsTools(InProcessAnalysisTools):
+    def __init__(self, *args: object, fail_times: int) -> None:
+        super().__init__(*args)
+        self._fail_times = fail_times
+        self.list_calls = 0
+
+    async def list_tools(self, names: Sequence[str]) -> list[ToolSpec]:
+        self.list_calls += 1
+        if self.list_calls <= self._fail_times:
+            raise McpUnavailableError()
+        return await super().list_tools(names)
+
+
+class UnavailableTools(InProcessAnalysisTools):
+    async def list_tools(self, names: Sequence[str]) -> list[ToolSpec]:
+        raise McpUnavailableError()
+
+
+class FlakyPersonaTools(CadenceTools):
+    def __init__(self, *args: object) -> None:
+        super().__init__(*args)
+        self.persona_calls = 0
+
+    async def get_persona_memory(self, user_id: uuid.UUID, scenario_id: str):
+        self.persona_calls += 1
+        if self.persona_calls == 1:
+            raise McpUnavailableError()
+        return await super().get_persona_memory(user_id, scenario_id)

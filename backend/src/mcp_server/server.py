@@ -13,6 +13,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from mcp_server.caller_token import CallerTokens
 from mcp_server.schemas import (
+    MAX_SKILL_KEYS,
     ActiveWeakness,
     GrammarRuleView,
     PersonaMemoryView,
@@ -22,7 +23,6 @@ from mcp_server.tools import CadenceTools
 from weaknesses.skill_keys import GrammarSkillKey
 
 CALLER_HEADER = "x-caller-token"
-MAX_SKILL_KEYS = 10
 MAX_CONTENT_LIMIT = 20
 
 logger = logging.getLogger(__name__)
