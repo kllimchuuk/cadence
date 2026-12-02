@@ -4,10 +4,13 @@ from orchestration.prompts import (
     build_persona_system_prompt,
     build_scenario_content_query,
 )
-from mcp_server.schemas import PersonaMemoryView, ScenarioContent
-from rag.models import ContentChunk
+from mcp_server.schemas import (
+    ActiveWeakness,
+    GrammarRuleView,
+    PersonaMemoryView,
+    ScenarioContent,
+)
 from scenarios.config import get_scenario
-from weaknesses.models import WeaknessRecord, WeaknessState
 
 
 def _persona_memory(facts: list[str]) -> PersonaMemoryView:
@@ -105,7 +108,9 @@ def test_the_triage_instruction_judges_only_the_learners_turns() -> None:
 
 
 def test_the_triage_instruction_names_the_tracked_skills() -> None:
-    weakness = WeaknessRecord(skill_key="articles", state=WeaknessState.PROBATION)
+    weakness = ActiveWeakness(
+        category="grammar", skill_key="articles", state="probation", clean_streak=0
+    )
 
     instruction = build_grammar_triage_instruction([weakness])
 
@@ -113,7 +118,7 @@ def test_the_triage_instruction_names_the_tracked_skills() -> None:
 
 
 def test_the_analysis_instruction_fences_the_grammar_reference_as_data() -> None:
-    chunk = ContentChunk(skill_key="articles", title="Articles", content="Use a.")
+    chunk = GrammarRuleView(skill_key="articles", title="Articles", content="Use a.")
 
     instruction = build_analysis_system_instruction(
         get_scenario("job_interview"), [chunk], []

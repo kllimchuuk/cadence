@@ -51,10 +51,12 @@ def get_analysis_runtime_context(
     session_factory: Annotated[
         async_sessionmaker[AsyncSession], Depends(get_session_factory)
     ],
+    tools: Annotated[CadenceToolGateway, Depends(get_tool_gateway)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> AnalysisRuntimeContext:
     return AnalysisRuntimeContext(
         session_analysis_llm=llm_factory.create(settings.GEMINI_MODEL),
+        tools=tools,
         session_factory=session_factory,
     )
 

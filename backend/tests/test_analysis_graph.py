@@ -18,6 +18,8 @@ from analysis.schemas import (
 )
 from analysis.service import AnalysisService
 from llm.client import MessageRole
+from mcp_server.client import CadenceToolGateway
+from mcp_server.tools import CadenceTools
 from orchestration.context import AnalysisRuntimeContext
 from orchestration.graph import build_analysis_graph
 from orchestration.state import initial_analysis_state
@@ -35,6 +37,7 @@ from weaknesses.models import WeaknessCategory, WeaknessState
 from weaknesses.repository import WeaknessRecordRepositoryImpl
 
 from tests.fakes import (
+    FakeEmbeddingClient,
     FakeLLMClient,
     SequencedAnalysisLLMClient,
     analysis_result,
@@ -92,11 +95,13 @@ async def _analyse(
     user_id: uuid.UUID,
     session_factory: async_sessionmaker[AsyncSession],
     session_analysis_llm: FakeLLMClient,
+    tools: CadenceToolGateway | None = None,
 ) -> dict[str, object]:
     return await build_analysis_graph().ainvoke(
         initial_analysis_state(session_id, user_id, "job_interview", TRANSCRIPT),
         context=AnalysisRuntimeContext(
             session_analysis_llm=session_analysis_llm,
+            tools=tools or CadenceTools(session_factory, FakeEmbeddingClient()),
             session_factory=session_factory,
         ),
     )
@@ -496,3 +501,39 @@ async def test_progress_update_writes_a_progress_row_for_the_session(
     )
     assert progress is not None
     assert progress.goals_total == len(get_scenario("job_interview").goal_checklist)
+
+
+class RecordingTools(CadenceTools):
+    def __init__(self, *args: object) -> None:
+        super().__init__(*args)
+        self.calls: list[tuple[str, object]] = []
+
+    async def get_active_weaknesses(self, user_id: uuid.UUID):
+        self.calls.append(("get_active_weaknesses", user_id))
+        return await super().get_active_weaknesses(user_id)
+
+    async def search_grammar_reference(self, skill_keys):
+        self.calls.append(("search_grammar_reference", sorted(skill_keys)))
+        return await super().search_grammar_reference(skill_keys)
+
+
+@pytest.mark.asyncio
+async def test_session_analysis_reads_weaknesses_and_grammar_through_the_tools(
+    session: AsyncSession,
+    session_factory: async_sessionmaker[AsyncSession],
+    user_id: uuid.UUID,
+    session_id: uuid.UUID,
+) -> None:
+    await _store_grammar_rule(session, "articles", "Articles", "a, an, the")
+    await WeaknessRecordRepositoryImpl(session).create(
+        user_id, WeaknessCategory.GRAMMAR, "articles"
+    )
+    tools = RecordingTools(session_factory, FakeEmbeddingClient())
+    llm = FakeLLMClient(triaged_skill_keys=["irregular_past_forms"])
+
+    await _analyse(session_id, user_id, session_factory, llm, tools)
+
+    assert tools.calls == [
+        ("get_active_weaknesses", user_id),
+        ("search_grammar_reference", ["articles", "irregular_past_forms"]),
+    ]

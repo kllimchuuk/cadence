@@ -1,10 +1,13 @@
 from collections.abc import Sequence
 
 from llm.client import ChatMessage, MessageRole
-from mcp_server.schemas import PersonaMemoryView, ScenarioContent
-from rag.models import ContentChunk
+from mcp_server.schemas import (
+    ActiveWeakness,
+    GrammarRuleView,
+    PersonaMemoryView,
+    ScenarioContent,
+)
 from scenarios.config import Scenario
-from weaknesses.models import WeaknessRecord
 
 TRANSCRIPT_BRIEF = (
     "Read the practice-conversation transcript the user sends as a JSON list "
@@ -60,7 +63,7 @@ def _reference_lines(reference_content: Sequence[ScenarioContent]) -> list[str]:
     ]
 
 
-def _grammar_reference_lines(grammar_reference: Sequence[ContentChunk]) -> list[str]:
+def _grammar_reference_lines(grammar_reference: Sequence[GrammarRuleView]) -> list[str]:
     if not grammar_reference:
         return []
     return [
@@ -76,12 +79,12 @@ def _grammar_reference_lines(grammar_reference: Sequence[ContentChunk]) -> list[
     ]
 
 
-def _describe_tracked_skills(active_weaknesses: Sequence[WeaknessRecord]) -> str:
+def _describe_tracked_skills(active_weaknesses: Sequence[ActiveWeakness]) -> str:
     return "; ".join(f"{w.skill_key} ({w.state})" for w in active_weaknesses)
 
 
 def build_grammar_triage_instruction(
-    active_weaknesses: Sequence[WeaknessRecord],
+    active_weaknesses: Sequence[ActiveWeakness],
 ) -> str:
     lines = [
         TRANSCRIPT_BRIEF,
@@ -110,8 +113,8 @@ def build_evidence_correction(unquoted_evidence: Sequence[str]) -> str:
 
 def build_analysis_system_instruction(
     scenario: Scenario,
-    grammar_reference: Sequence[ContentChunk],
-    active_weaknesses: Sequence[WeaknessRecord],
+    grammar_reference: Sequence[GrammarRuleView],
+    active_weaknesses: Sequence[ActiveWeakness],
 ) -> str:
     goals = "; ".join(scenario.goal_checklist)
     lines = [

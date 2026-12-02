@@ -4,6 +4,7 @@ import pytest
 import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from mcp_server.tools import CadenceTools
 from orchestration.analysis_runner import SessionAnalysisRunner
 from orchestration.context import AnalysisRuntimeContext
 from orchestration.exceptions import SessionAnalysisFailedError
@@ -13,7 +14,7 @@ from practice.repository import LearningSessionRepositoryImpl
 from practice.service import PracticeService
 from users.repository import UserRepositoryImpl
 
-from tests.fakes import FailingAnalysisLLMClient, FakeLLMClient
+from tests.fakes import FailingAnalysisLLMClient, FakeEmbeddingClient, FakeLLMClient
 
 TRANSCRIPT = [
     {"role": "assistant", "content": "Hi, thanks for joining!"},
@@ -52,6 +53,7 @@ def _runner(
         session_factory,
         AnalysisRuntimeContext(
             session_analysis_llm=session_analysis_llm,
+            tools=CadenceTools(session_factory, FakeEmbeddingClient()),
             session_factory=session_factory,
         ),
         build_analysis_graph(),
