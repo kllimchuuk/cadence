@@ -1,30 +1,28 @@
 import json
 import logging
 import uuid
-from collections.abc import Collection, Sequence
+from collections.abc import Sequence
 
 from langgraph.runtime import Runtime
 
 from analysis.evidence import find_unquoted_evidence, keep_quoted, learner_turns
 from analysis.repository import SessionAnalysisRepositoryImpl
-from analysis.schemas import GrammarTriage, SessionAnalysisResult
+from analysis.schemas import SessionAnalysisResult
 from analysis.service import AnalysisService
 from llm.client import ChatMessage, LLMClient, MessageRole
+from mcp_server.schemas import ActiveWeakness, GrammarRuleView
+from orchestration.analysis_tools import ANALYSIS_TOOL_NAMES, AnalysisToolRun
 from orchestration.context import AnalysisRuntimeContext
 from orchestration.prompts import (
     build_analysis_system_instruction,
     build_evidence_correction,
-    build_grammar_triage_instruction,
+    build_tool_phase_instruction,
 )
 from orchestration.state import AnalysisState
 from practice.repository import LearningSessionRepositoryImpl
-from rag.models import ContentChunk
-from rag.repository import ContentChunkRepositoryImpl
-from rag.service import GrammarReferenceService
 from scenarios.config import get_scenario
-from weaknesses.models import WeaknessRecord
-from weaknesses.repository import WeaknessRecordRepositoryImpl
-from weaknesses.service import WeaknessService
+
+MAX_TOOL_STEPS = 4
 
 logger = logging.getLogger(__name__)
 
@@ -33,38 +31,18 @@ def _transcript_messages(transcript: list[dict[str, str]]) -> list[ChatMessage]:
     return [ChatMessage(MessageRole.USER, json.dumps(transcript, ensure_ascii=False))]
 
 
-async def _load_active_weaknesses(
-    runtime: Runtime[AnalysisRuntimeContext], user_id: uuid.UUID
-) -> list[WeaknessRecord]:
-    async with runtime.context.session_factory() as session:
-        return await WeaknessService(
-            WeaknessRecordRepositoryImpl(session),
-            LearningSessionRepositoryImpl(session),
-        ).get_active_weaknesses(user_id)
-
-
-async def _load_grammar_rules(
-    runtime: Runtime[AnalysisRuntimeContext], skill_keys: Collection[str]
-) -> list[ContentChunk]:
-    async with runtime.context.session_factory() as session:
-        return await GrammarReferenceService(
-            ContentChunkRepositoryImpl(session)
-        ).get_rules(skill_keys)
-
-
-async def _retrieve_grammar_reference(
+async def _gather_context(
     runtime: Runtime[AnalysisRuntimeContext],
     messages: Sequence[ChatMessage],
-    active_weaknesses: Sequence[WeaknessRecord],
-) -> list[ContentChunk]:
-    triage = await runtime.context.session_analysis_llm.generate_structured(
-        build_grammar_triage_instruction(active_weaknesses),
-        messages,
-        GrammarTriage,
-    )
-    skill_keys = {key.value for key in triage.skill_keys}
-    skill_keys.update(weakness.skill_key for weakness in active_weaknesses)
-    return await _load_grammar_rules(runtime, skill_keys)
+    user_id: uuid.UUID,
+) -> tuple[list[ActiveWeakness], list[GrammarRuleView]]:
+    run = AnalysisToolRun(runtime.context.tools, user_id)
+    tools = await runtime.context.tools.list_tools(ANALYSIS_TOOL_NAMES)
+    if tools:
+        await runtime.context.session_analysis_llm.generate_with_tools(
+            build_tool_phase_instruction(), messages, tools, run.execute, MAX_TOOL_STEPS
+        )
+    return await run.complete()
 
 
 async def _regenerate_with_quotes(
@@ -143,9 +121,8 @@ async def session_analysis_node(
 ) -> dict[str, object]:
     scenario = get_scenario(state["scenario_id"])
     messages = _transcript_messages(state["transcript"])
-    active_weaknesses = await _load_active_weaknesses(runtime, state["user_id"])
-    grammar_reference = await _retrieve_grammar_reference(
-        runtime, messages, active_weaknesses
+    active_weaknesses, grammar_reference = await _gather_context(
+        runtime, messages, state["user_id"]
     )
 
     result = await _generate_quoted_analysis(

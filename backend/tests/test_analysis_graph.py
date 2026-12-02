@@ -1,4 +1,5 @@
 import json
+import logging
 import uuid
 
 import pytest
@@ -17,9 +18,11 @@ from analysis.schemas import (
     TaskCompletion,
 )
 from analysis.service import AnalysisService
-from llm.client import MessageRole
+from llm.client import MessageRole, ToolCall
+from mcp_server.client import AnalysisToolGateway
 from orchestration.context import AnalysisRuntimeContext
 from orchestration.graph import build_analysis_graph
+from orchestration.nodes.session_analysis import MAX_TOOL_STEPS
 from orchestration.state import initial_analysis_state
 from persona.repository import PersonaMemoryRepositoryImpl
 from persona.service import PersonaService
@@ -31,14 +34,20 @@ from rag.models import Corpus
 from rag.repository import ContentChunkRepositoryImpl
 from scenarios.config import get_scenario
 from users.repository import UserRepositoryImpl
+from mcp_server.schemas import MAX_SKILL_KEYS
 from weaknesses.models import WeaknessCategory, WeaknessState
+from weaknesses.skill_keys import SKILL_VOCABULARY
 from weaknesses.repository import WeaknessRecordRepositoryImpl
 
 from tests.fakes import (
+    FakeEmbeddingClient,
     FakeLLMClient,
+    FlakyListToolsTools,
+    InProcessAnalysisTools,
     SequencedAnalysisLLMClient,
     analysis_result,
     fake_embedding,
+    grammar_lookup,
 )
 
 TRANSCRIPT = [
@@ -92,11 +101,14 @@ async def _analyse(
     user_id: uuid.UUID,
     session_factory: async_sessionmaker[AsyncSession],
     session_analysis_llm: FakeLLMClient,
+    tools: AnalysisToolGateway | None = None,
 ) -> dict[str, object]:
     return await build_analysis_graph().ainvoke(
         initial_analysis_state(session_id, user_id, "job_interview", TRANSCRIPT),
         context=AnalysisRuntimeContext(
             session_analysis_llm=session_analysis_llm,
+            tools=tools
+            or InProcessAnalysisTools(session_factory, FakeEmbeddingClient()),
             session_factory=session_factory,
         ),
     )
@@ -325,7 +337,7 @@ async def _store_grammar_rule(
 
 
 @pytest.mark.asyncio
-async def test_session_analysis_classifies_the_grammar_before_the_full_analysis(
+async def test_session_analysis_looks_things_up_with_tools_before_the_full_analysis(
     session_factory: async_sessionmaker[AsyncSession],
     user_id: uuid.UUID,
     session_id: uuid.UUID,
@@ -334,9 +346,9 @@ async def test_session_analysis_classifies_the_grammar_before_the_full_analysis(
 
     await _analyse(session_id, user_id, session_factory, llm)
 
-    triage, analysis = llm.requests
-    assert "List every grammar skill" in triage.system_instruction
-    assert "List every grammar skill" not in analysis.system_instruction
+    lookup, analysis = llm.requests
+    assert "get_active_weaknesses" in lookup.system_instruction
+    assert "get_active_weaknesses" not in analysis.system_instruction
 
 
 @pytest.mark.asyncio
@@ -350,7 +362,7 @@ async def test_session_analysis_grounds_the_prompt_in_the_classified_rules_only(
         session, "irregular_past_forms", "Irregular past", "go-went-gone"
     )
     await _store_grammar_rule(session, "articles", "Articles", "a, an, the")
-    llm = FakeLLMClient(triaged_skill_keys=["irregular_past_forms"])
+    llm = FakeLLMClient(tool_calls=[grammar_lookup("irregular_past_forms")])
 
     await _analyse(session_id, user_id, session_factory, llm)
 
@@ -370,7 +382,7 @@ async def test_session_analysis_always_includes_the_rules_of_tracked_skills(
     await WeaknessRecordRepositoryImpl(session).create(
         user_id, WeaknessCategory.GRAMMAR, "articles"
     )
-    llm = FakeLLMClient(triaged_skill_keys=[])
+    llm = FakeLLMClient()
 
     await _analyse(session_id, user_id, session_factory, llm)
 
@@ -383,7 +395,7 @@ async def test_session_analysis_without_classified_skills_has_no_reference_block
     user_id: uuid.UUID,
     session_id: uuid.UUID,
 ) -> None:
-    llm = FakeLLMClient(triaged_skill_keys=[])
+    llm = FakeLLMClient()
 
     await _analyse(session_id, user_id, session_factory, llm)
 
@@ -391,7 +403,7 @@ async def test_session_analysis_without_classified_skills_has_no_reference_block
 
 
 @pytest.mark.asyncio
-async def test_session_analysis_lists_the_active_weaknesses_in_both_prompts(
+async def test_session_analysis_lists_the_active_weaknesses_in_the_analysis_prompt(
     session: AsyncSession,
     session_factory: async_sessionmaker[AsyncSession],
     user_id: uuid.UUID,
@@ -404,8 +416,7 @@ async def test_session_analysis_lists_the_active_weaknesses_in_both_prompts(
 
     await _analyse(session_id, user_id, session_factory, llm)
 
-    for request in llm.requests:
-        assert "articles (active)" in request.system_instruction
+    assert "articles (active)" in llm.requests[1].system_instruction
 
 
 @pytest.mark.asyncio
@@ -496,3 +507,165 @@ async def test_progress_update_writes_a_progress_row_for_the_session(
     )
     assert progress is not None
     assert progress.goals_total == len(get_scenario("job_interview").goal_checklist)
+
+
+class RecordingTools(InProcessAnalysisTools):
+    def __init__(self, *args: object) -> None:
+        super().__init__(*args)
+        self.calls: list[tuple[str, object]] = []
+        self.called_tool_names: list[str] = []
+
+    async def call_tool(self, name, arguments, user_id):
+        self.called_tool_names.append(name)
+        return await super().call_tool(name, arguments, user_id)
+
+    async def get_active_weaknesses(self, user_id: uuid.UUID):
+        self.calls.append(("get_active_weaknesses", user_id))
+        return await super().get_active_weaknesses(user_id)
+
+    async def search_grammar_reference(self, skill_keys):
+        self.calls.append(("search_grammar_reference", sorted(skill_keys)))
+        return await super().search_grammar_reference(skill_keys)
+
+
+@pytest.mark.asyncio
+async def test_the_model_picks_the_lookups_and_the_node_fills_the_gaps(
+    session: AsyncSession,
+    session_factory: async_sessionmaker[AsyncSession],
+    user_id: uuid.UUID,
+    session_id: uuid.UUID,
+) -> None:
+    await _store_grammar_rule(session, "articles", "Articles", "a, an, the")
+    await WeaknessRecordRepositoryImpl(session).create(
+        user_id, WeaknessCategory.GRAMMAR, "articles"
+    )
+    tools = RecordingTools(session_factory, FakeEmbeddingClient())
+    llm = FakeLLMClient(tool_calls=[grammar_lookup("irregular_past_forms")])
+
+    await _analyse(session_id, user_id, session_factory, llm, tools)
+
+    assert tools.calls == [
+        ("search_grammar_reference", ["irregular_past_forms"]),
+        ("get_active_weaknesses", user_id),
+        ("search_grammar_reference", ["articles"]),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_the_model_is_offered_only_the_analysis_tools_and_a_step_limit(
+    session_factory: async_sessionmaker[AsyncSession],
+    user_id: uuid.UUID,
+    session_id: uuid.UUID,
+) -> None:
+    llm = FakeLLMClient()
+
+    await _analyse(session_id, user_id, session_factory, llm)
+
+    assert sorted(llm.tools_offered) == [
+        "get_active_weaknesses",
+        "search_grammar_reference",
+    ]
+    assert llm.max_steps_seen == MAX_TOOL_STEPS
+
+
+@pytest.mark.asyncio
+async def test_a_call_to_a_tool_outside_the_analysis_set_is_refused(
+    session_factory: async_sessionmaker[AsyncSession],
+    user_id: uuid.UUID,
+    session_id: uuid.UUID,
+) -> None:
+    tools = RecordingTools(session_factory, FakeEmbeddingClient())
+    llm = FakeLLMClient(tool_calls=[ToolCall("x", "get_persona_memory", {})])
+
+    await _analyse(session_id, user_id, session_factory, llm, tools)
+
+    assert "Unknown tool" in llm.tool_results[0]["error"]
+    assert tools.called_tool_names == []
+
+
+@pytest.mark.asyncio
+async def test_a_tool_error_is_handed_back_to_the_model_not_raised(
+    session_factory: async_sessionmaker[AsyncSession],
+    user_id: uuid.UUID,
+    session_id: uuid.UUID,
+) -> None:
+    llm = FakeLLMClient(tool_calls=[ToolCall("x", "search_grammar_reference", {})])
+
+    await _analyse(session_id, user_id, session_factory, llm)
+
+    assert "error" in llm.tool_results[0]
+
+
+@pytest.mark.asyncio
+async def test_the_tool_calls_the_model_chooses_are_logged(
+    session_factory: async_sessionmaker[AsyncSession],
+    user_id: uuid.UUID,
+    session_id: uuid.UUID,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO, logger="orchestration.analysis_tools")
+    llm = FakeLLMClient(tool_calls=[grammar_lookup("irregular_past_forms")])
+
+    await _analyse(session_id, user_id, session_factory, llm)
+
+    lines = [record.getMessage() for record in caplog.records]
+    assert any(
+        "search_grammar_reference" in line and "irregular_past_forms" in line
+        for line in lines
+    )
+
+
+@pytest.mark.asyncio
+async def test_more_tracked_skills_than_one_lookup_allows_still_get_their_rules(
+    session: AsyncSession,
+    session_factory: async_sessionmaker[AsyncSession],
+    user_id: uuid.UUID,
+    session_id: uuid.UUID,
+) -> None:
+    keys = sorted(SKILL_VOCABULARY[WeaknessCategory.GRAMMAR])[: MAX_SKILL_KEYS + 1]
+    for key in keys:
+        await _store_grammar_rule(session, key, key, f"rule for {key}")
+        await WeaknessRecordRepositoryImpl(session).create(
+            user_id, WeaknessCategory.GRAMMAR, key
+        )
+    llm = FakeLLMClient()
+
+    await _analyse(session_id, user_id, session_factory, llm)
+
+    instruction = llm.requests[1].system_instruction
+    assert all(f"rule for {key}" in instruction for key in keys)
+
+
+@pytest.mark.asyncio
+async def test_a_transient_tool_server_failure_is_retried(
+    session_factory: async_sessionmaker[AsyncSession],
+    user_id: uuid.UUID,
+    session_id: uuid.UUID,
+) -> None:
+    tools = FlakyListToolsTools(session_factory, FakeEmbeddingClient(), fail_times=1)
+
+    result = await _analyse(
+        session_id, user_id, session_factory, FakeLLMClient(), tools
+    )
+
+    assert tools.list_calls == 2
+    assert result["focus_points"]
+
+
+@pytest.mark.asyncio
+async def test_a_refused_call_does_not_put_its_arguments_in_the_log(
+    session_factory: async_sessionmaker[AsyncSession],
+    user_id: uuid.UUID,
+    session_id: uuid.UUID,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO, logger="orchestration.analysis_tools")
+    llm = FakeLLMClient(
+        tool_calls=[
+            ToolCall("x", "search_scenario_content", {"query": "a private sentence"})
+        ]
+    )
+
+    await _analyse(session_id, user_id, session_factory, llm)
+
+    assert "private sentence" not in caplog.text

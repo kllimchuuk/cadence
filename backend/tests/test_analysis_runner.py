@@ -4,6 +4,7 @@ import pytest
 import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from mcp_server.client import AnalysisToolGateway
 from orchestration.analysis_runner import SessionAnalysisRunner
 from orchestration.context import AnalysisRuntimeContext
 from orchestration.exceptions import SessionAnalysisFailedError
@@ -13,7 +14,13 @@ from practice.repository import LearningSessionRepositoryImpl
 from practice.service import PracticeService
 from users.repository import UserRepositoryImpl
 
-from tests.fakes import FailingAnalysisLLMClient, FakeLLMClient
+from tests.fakes import (
+    FailingAnalysisLLMClient,
+    FakeEmbeddingClient,
+    FakeLLMClient,
+    InProcessAnalysisTools,
+    UnavailableTools,
+)
 
 TRANSCRIPT = [
     {"role": "assistant", "content": "Hi, thanks for joining!"},
@@ -47,11 +54,14 @@ async def completed_session(
 def _runner(
     session_factory: async_sessionmaker[AsyncSession],
     session_analysis_llm: FakeLLMClient,
+    tools: AnalysisToolGateway | None = None,
 ) -> SessionAnalysisRunner:
     return SessionAnalysisRunner(
         session_factory,
         AnalysisRuntimeContext(
             session_analysis_llm=session_analysis_llm,
+            tools=tools
+            or InProcessAnalysisTools(session_factory, FakeEmbeddingClient()),
             session_factory=session_factory,
         ),
         build_analysis_graph(),
@@ -166,3 +176,21 @@ async def test_an_unrecordable_status_still_reports_a_failed_analysis(
 
     with pytest.raises(SessionAnalysisFailedError):
         await runner.analyse(completed_session)
+
+
+@pytest.mark.asyncio
+async def test_an_unreachable_tool_server_fails_the_analysis_but_not_the_conversation(
+    session: AsyncSession,
+    session_factory: async_sessionmaker[AsyncSession],
+    practice_service: PracticeService,
+    completed_session: LearningSession,
+) -> None:
+    tools = UnavailableTools(session_factory, FakeEmbeddingClient())
+    runner = _runner(session_factory, FakeLLMClient(), tools)
+
+    with pytest.raises(SessionAnalysisFailedError):
+        await runner.analyse(completed_session)
+
+    reloaded = await _reloaded(session, practice_service, completed_session)
+    assert reloaded.analysis_status == AnalysisStatus.FAILED
+    assert reloaded.status == SessionStatus.COMPLETED

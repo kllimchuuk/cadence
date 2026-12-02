@@ -37,6 +37,10 @@ def settings_kwargs(**overrides: str) -> dict[str, str]:
         "GEMINI_MODEL": "test-gemini-model",
         "GEMINI_EMBEDDING_MODEL": "test-gemini-embedding-model",
         "LLM_TIMEOUT_SECONDS": "30",
+        "MCP_SERVICE_TOKEN": "test-mcp-service-token",
+        "MCP_SERVER_URL": "http://127.0.0.1:8765/mcp",
+        "MCP_SERVER_HOST": "127.0.0.1",
+        "MCP_SERVER_PORT": "8765",
     }
     kwargs.update(overrides)
     return kwargs

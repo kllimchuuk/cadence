@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from llm.client import ChatMessage, MessageRole
 from llm.exceptions import LLMResponseError, LLMUnavailableError
+from mcp_server.tools import CadenceTools
 from orchestration.context import ConversationRuntimeContext
 from orchestration.graph import RECURSION_LIMIT_PER_TURN, build_conversation_graph
 from orchestration.nodes import conversing as conversing_node_module
@@ -51,7 +52,7 @@ def _context(
     return ConversationRuntimeContext(
         briefing_llm=briefing_llm,
         conversing_llm=conversing_llm,
-        embedder=FakeEmbeddingClient(),
+        tools=CadenceTools(session_factory, FakeEmbeddingClient()),
         session_factory=session_factory,
     )
 

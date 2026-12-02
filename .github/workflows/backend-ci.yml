@@ -74,6 +74,10 @@ jobs:
       GEMINI_MODEL: ${{ secrets.GEMINI_MODEL }}
       GEMINI_EMBEDDING_MODEL: ${{ secrets.GEMINI_EMBEDDING_MODEL }}
       LLM_TIMEOUT_SECONDS: ${{ secrets.LLM_TIMEOUT_SECONDS }}
+      MCP_SERVICE_TOKEN: ${{ secrets.MCP_SERVICE_TOKEN }}
+      MCP_SERVER_URL: ${{ secrets.MCP_SERVER_URL }}
+      MCP_SERVER_HOST: ${{ secrets.MCP_SERVER_HOST }}
+      MCP_SERVER_PORT: ${{ secrets.MCP_SERVER_PORT }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 

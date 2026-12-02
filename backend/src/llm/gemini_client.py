@@ -1,9 +1,17 @@
 from collections.abc import AsyncIterator, Sequence
+from typing import Any
 
 from google import genai
 from google.genai import types
 
-from llm.client import ChatMessage, MessageRole, SchemaT
+from llm.client import (
+    ChatMessage,
+    MessageRole,
+    SchemaT,
+    ToolCall,
+    ToolExecutor,
+    ToolSpec,
+)
 from llm.exceptions import LLMResponseError
 from llm.gemini_call import call_gemini
 
@@ -28,6 +36,53 @@ def _diagnose(response: types.GenerateContentResponse | None) -> str:
     if response.candidates:
         return f"finish_reason={response.candidates[0].finish_reason}"
     return "no candidates returned"
+
+
+def _inline_refs(node: Any, definitions: dict[str, Any]) -> Any:
+    if isinstance(node, dict):
+        if "$ref" in node:
+            return _inline_refs(
+                definitions[node["$ref"].rsplit("/", 1)[-1]], definitions
+            )
+        return {
+            key: _inline_refs(value, definitions)
+            for key, value in node.items()
+            if key != "$defs"
+        }
+    if isinstance(node, list):
+        return [_inline_refs(item, definitions) for item in node]
+    return node
+
+
+def _declarations(tools: Sequence[ToolSpec]) -> list[types.FunctionDeclaration]:
+    return [
+        types.FunctionDeclaration(
+            name=tool.name,
+            description=tool.description,
+            parameters_json_schema=_inline_refs(
+                tool.input_schema, tool.input_schema.get("$defs", {})
+            ),
+        )
+        for tool in tools
+    ]
+
+
+async def _answer_calls(
+    calls: Sequence[types.FunctionCall], execute: ToolExecutor
+) -> types.Content:
+    parts = []
+    for call in calls:
+        result = await execute(
+            ToolCall(call.id, call.name or "", dict(call.args or {}))
+        )
+        parts.append(
+            types.Part(
+                function_response=types.FunctionResponse(
+                    id=call.id, name=call.name, response=result
+                )
+            )
+        )
+    return types.Content(role="user", parts=parts)
 
 
 class GeminiClient:
@@ -84,6 +139,43 @@ class GeminiClient:
                 f"no parseable {schema.__name__} ({_diagnose(response)})"
             )
         return response.parsed
+
+    async def generate_with_tools(
+        self,
+        system_instruction: str,
+        messages: Sequence[ChatMessage],
+        tools: Sequence[ToolSpec],
+        execute: ToolExecutor,
+        max_steps: int,
+    ) -> str:
+        config = types.GenerateContentConfig(
+            system_instruction=system_instruction,
+            tools=[types.Tool(function_declarations=_declarations(tools))],
+            tool_config=types.ToolConfig(
+                function_calling_config=types.FunctionCallingConfig(
+                    mode=types.FunctionCallingConfigMode.AUTO
+                )
+            ),
+            automatic_function_calling=types.AutomaticFunctionCallingConfig(
+                disable=True
+            ),
+        )
+        contents = _to_contents(messages)
+        for _ in range(max_steps):
+            response = await call_gemini(
+                self._client.aio.models.generate_content(
+                    model=self._model, contents=contents, config=config
+                ),
+                self._timeout_seconds,
+            )
+            if not response.candidates or response.candidates[0].content is None:
+                raise LLMResponseError(f"no content ({_diagnose(response)})")
+            calls = response.function_calls or []
+            if not calls:
+                return response.text or ""
+            contents.append(response.candidates[0].content)
+            contents.append(await _answer_calls(calls, execute))
+        return ""
 
     async def _next_chunk(
         self, chunks: AsyncIterator[types.GenerateContentResponse]
