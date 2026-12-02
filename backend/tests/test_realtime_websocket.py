@@ -14,6 +14,8 @@ from config import Settings
 from core.database import build_engine, build_session_factory
 from llm.dependencies import get_llm_client_factory
 from main import create_app
+from mcp_server.tools import CadenceTools
+from orchestration.dependencies import get_tool_gateway
 from orchestration.nodes import conversing as conversing_node_module
 from practice.models import AnalysisStatus, LearningSession, SessionStatus
 from practice.repository import LearningSessionRepositoryImpl
@@ -30,6 +32,7 @@ from realtime.websocket import (
 from tests.fakes import (
     FailingAnalysisLLMClient,
     FailingLLMClient,
+    FakeEmbeddingClient,
     FakeLLMClient,
     FakeLLMClientFactory,
     reply_deltas,
@@ -154,6 +157,9 @@ def client(migrated_schema: str) -> Iterator[TestClient]:
     app = create_app(settings)
     app.dependency_overrides[get_llm_client_factory] = lambda: FakeLLMClientFactory(
         FakeLLMClient("Great, tell me more.")
+    )
+    app.dependency_overrides[get_tool_gateway] = lambda: CadenceTools(
+        app.state.session_factory, FakeEmbeddingClient()
     )
 
     with TestClient(app) as test_client:

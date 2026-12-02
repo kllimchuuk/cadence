@@ -1,8 +1,7 @@
 from collections.abc import Sequence
 
 from llm.client import ChatMessage, MessageRole
-from persona.models import PersonaMemory
-from rag.entries import RetrievedChunk
+from mcp_server.schemas import PersonaMemoryView, ScenarioContent
 from rag.models import ContentChunk
 from scenarios.config import Scenario
 from weaknesses.models import WeaknessRecord
@@ -20,7 +19,7 @@ OPENING_CUE = (
 
 
 def build_scenario_content_query(
-    scenario: Scenario, persona_memory: PersonaMemory | None
+    scenario: Scenario, persona_memory: PersonaMemoryView | None
 ) -> str:
     facts = persona_memory.facts if persona_memory is not None else []
     return ". ".join([*facts, *scenario.goal_checklist])
@@ -28,8 +27,8 @@ def build_scenario_content_query(
 
 def build_persona_system_prompt(
     scenario: Scenario,
-    persona_memory: PersonaMemory | None,
-    reference_content: Sequence[RetrievedChunk],
+    persona_memory: PersonaMemoryView | None,
+    reference_content: Sequence[ScenarioContent],
 ) -> str:
     lines = [
         f"You are role-playing as {scenario.persona}",
@@ -47,7 +46,7 @@ def build_persona_system_prompt(
     return "\n".join(lines)
 
 
-def _reference_lines(reference_content: Sequence[RetrievedChunk]) -> list[str]:
+def _reference_lines(reference_content: Sequence[ScenarioContent]) -> list[str]:
     if not reference_content:
         return []
     return [

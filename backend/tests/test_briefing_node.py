@@ -5,6 +5,8 @@ import pytest_asyncio
 from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from mcp_server.client import CadenceToolGateway
+from mcp_server.tools import CadenceTools
 from orchestration.context import ConversationRuntimeContext
 from orchestration.graph import build_conversation_graph
 from orchestration.nodes import briefing
@@ -23,8 +25,8 @@ from users.repository import UserRepositoryImpl
 from tests.fakes import (
     FakeEmbeddingClient,
     FakeLLMClient,
-    HangingEmbeddingClient,
-    UnavailableEmbeddingClient,
+    HangingContentTools,
+    UnavailableContentTools,
     fake_embedding,
 )
 from tests.helpers import run_graph_to_completion
@@ -60,7 +62,7 @@ async def _run_briefing(
     session: AsyncSession,
     session_factory: async_sessionmaker[AsyncSession],
     user_id: uuid.UUID,
-    embedder: FakeEmbeddingClient,
+    tools: CadenceToolGateway,
 ) -> dict[str, object]:
     learning_session = await PracticeService(
         LearningSessionRepositoryImpl(session)
@@ -68,7 +70,7 @@ async def _run_briefing(
     context = ConversationRuntimeContext(
         briefing_llm=FakeLLMClient("Hi!"),
         conversing_llm=FakeLLMClient("Go on."),
-        embedder=embedder,
+        tools=tools,
         session_factory=session_factory,
     )
     return await run_graph_to_completion(
@@ -90,7 +92,10 @@ async def test_briefing_puts_retrieved_scenario_content_into_the_system_prompt(
     await _store(session, "daily_standup", "Blockers", "ask about blockers")
 
     result = await _run_briefing(
-        session, session_factory, user_id, FakeEmbeddingClient()
+        session,
+        session_factory,
+        user_id,
+        CadenceTools(session_factory, FakeEmbeddingClient()),
     )
 
     assert "- Experience: ask about experience" in result["system_prompt"]
@@ -108,7 +113,9 @@ async def test_briefing_queries_with_the_remembered_facts_and_the_scenario_goals
     )
     embedder = FakeEmbeddingClient()
 
-    await _run_briefing(session, session_factory, user_id, embedder)
+    await _run_briefing(
+        session, session_factory, user_id, CadenceTools(session_factory, embedder)
+    )
 
     assert len(embedder.queries) == 1
     assert "User is moving from backend into AI." in embedder.queries[0]
@@ -125,7 +132,10 @@ async def test_briefing_retrieves_at_most_the_configured_number_of_entries(
         await _store(session, "job_interview", f"Entry {number}", "question")
 
     result = await _run_briefing(
-        session, session_factory, user_id, FakeEmbeddingClient()
+        session,
+        session_factory,
+        user_id,
+        CadenceTools(session_factory, FakeEmbeddingClient()),
     )
 
     assert result["system_prompt"].count("- Entry ") == SCENARIO_CONTENT_LIMIT
@@ -139,7 +149,9 @@ async def test_briefing_embeds_the_query_once_per_session_not_per_turn(
 ) -> None:
     embedder = FakeEmbeddingClient()
 
-    await _run_briefing(session, session_factory, user_id, embedder)
+    await _run_briefing(
+        session, session_factory, user_id, CadenceTools(session_factory, embedder)
+    )
 
     assert len(embedder.queries) == 1
 
@@ -153,7 +165,10 @@ async def test_briefing_starts_without_reference_when_embedding_is_unavailable(
     await _store(session, "job_interview", "Experience", "ask about experience")
 
     result = await _run_briefing(
-        session, session_factory, user_id, UnavailableEmbeddingClient()
+        session,
+        session_factory,
+        user_id,
+        UnavailableContentTools(session_factory, FakeEmbeddingClient()),
     )
 
     assert "<reference>" not in result["system_prompt"]
@@ -170,7 +185,10 @@ async def test_briefing_gives_up_on_a_slow_embedding_instead_of_hanging(
     monkeypatch.setattr(briefing, "SCENARIO_CONTENT_TIMEOUT_SECONDS", 0.05)
 
     result = await _run_briefing(
-        session, session_factory, user_id, HangingEmbeddingClient()
+        session,
+        session_factory,
+        user_id,
+        HangingContentTools(session_factory, FakeEmbeddingClient()),
     )
 
     assert "<reference>" not in result["system_prompt"]

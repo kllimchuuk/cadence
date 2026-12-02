@@ -6,6 +6,7 @@ from alembic import command
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 
 from core.database import build_engine, build_session_factory, psycopg_dsn
+from mcp_server.tools import CadenceTools
 from orchestration.context import ConversationRuntimeContext
 from orchestration.graph import RECURSION_LIMIT_PER_TURN, build_conversation_graph
 from orchestration.nodes.conversing import MAX_CONVERSATION_TURNS
@@ -47,7 +48,7 @@ async def test_a_finished_session_is_readable_from_a_fresh_checkpointer(
             context = ConversationRuntimeContext(
                 briefing_llm=FakeLLMClient("Hi, thanks for joining!"),
                 conversing_llm=FakeLLMClient("That's a great start — tell me more."),
-                embedder=FakeEmbeddingClient(),
+                tools=CadenceTools(session_factory, FakeEmbeddingClient()),
                 session_factory=session_factory,
             )
             initial_state = initial_conversation_state(

@@ -4,6 +4,7 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import RetryPolicy
 
 from llm.exceptions import LLMResponseError, LLMUnavailableError
+from mcp_server.exceptions import McpUnavailableError
 from orchestration.context import AnalysisRuntimeContext, ConversationRuntimeContext
 from orchestration.nodes.briefing import briefing_node
 from orchestration.nodes.conversing import conversing_node
@@ -16,7 +17,8 @@ from orchestration.nodes.wrap_up import wrap_up_node
 from orchestration.state import AnalysisState, ConversationState
 
 _LLM_RETRY_POLICY = RetryPolicy(
-    retry_on=(LLMResponseError, LLMUnavailableError), max_attempts=3
+    retry_on=(LLMResponseError, LLMUnavailableError, McpUnavailableError),
+    max_attempts=3,
 )
 
 _MAX_NODES_PER_TURN = 3

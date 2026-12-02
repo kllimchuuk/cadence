@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     GEMINI_MODEL: str
     GEMINI_EMBEDDING_MODEL: str
     LLM_TIMEOUT_SECONDS: float
+    MCP_SERVICE_TOKEN: str
+    MCP_SERVER_URL: str
+    MCP_SERVER_HOST: str
+    MCP_SERVER_PORT: int
     CHECKPOINTER_POOL_MAX_SIZE: int = 10
 
     @model_validator(mode="after")

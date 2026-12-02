@@ -5,6 +5,7 @@ import pytest_asyncio
 from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from mcp_server.tools import CadenceTools
 from orchestration.context import ConversationRuntimeContext
 from orchestration.graph import build_conversation_graph
 from orchestration.nodes import conversing as conversing_node_module
@@ -47,7 +48,7 @@ async def test_finish_session_closes_a_real_learning_session(
     context = ConversationRuntimeContext(
         briefing_llm=FakeLLMClient("Hi, thanks for joining!"),
         conversing_llm=FakeLLMClient("That's a great start — tell me more."),
-        embedder=FakeEmbeddingClient(),
+        tools=CadenceTools(session_factory, FakeEmbeddingClient()),
         session_factory=session_factory,
     )
 

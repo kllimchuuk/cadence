@@ -10,6 +10,8 @@ from mcp.client import Client
 from mcp.client.streamable_http import streamable_http_client
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from mcp_server.client import McpToolClient
+from mcp_server.exceptions import McpUnavailableError
 from mcp_server.server import build_mcp_app
 from mcp_server.tools import CadenceTools
 from persona.repository import PersonaMemoryRepositoryImpl
@@ -198,3 +200,81 @@ async def test_corpus_tools_need_the_token_but_no_caller(
 
     assert not result.is_error
     assert result.structured_content["result"][0]["title"] == "Experience"
+
+
+@pytest.mark.asyncio
+async def test_the_client_returns_only_the_callers_weaknesses(
+    session: AsyncSession,
+    server_url: str,
+    user_id: uuid.UUID,
+    other_user_id: uuid.UUID,
+) -> None:
+    await WeaknessRecordRepositoryImpl(session).create(
+        user_id, WeaknessCategory.GRAMMAR, "irregular_past_forms"
+    )
+    client = McpToolClient(server_url, TOKEN)
+
+    mine = await client.get_active_weaknesses(user_id)
+    theirs = await client.get_active_weaknesses(other_user_id)
+
+    assert [item.skill_key for item in mine] == ["irregular_past_forms"]
+    assert theirs == []
+
+
+@pytest.mark.asyncio
+async def test_the_client_returns_persona_memory_or_none(
+    session: AsyncSession,
+    server_url: str,
+    user_id: uuid.UUID,
+    other_user_id: uuid.UUID,
+) -> None:
+    await PersonaMemoryRepositoryImpl(session).create(
+        user_id, "job_interview", ["Works as a nurse"]
+    )
+    client = McpToolClient(server_url, TOKEN)
+
+    mine = await client.get_persona_memory(user_id, "job_interview")
+    theirs = await client.get_persona_memory(other_user_id, "job_interview")
+
+    assert mine is not None and mine.facts == ["Works as a nurse"]
+    assert theirs is None
+
+
+@pytest.mark.asyncio
+async def test_the_client_returns_corpus_content(
+    session: AsyncSession, server_url: str
+) -> None:
+    entry = ContentEntry(
+        corpus=Corpus.GRAMMAR_REFERENCE,
+        skill_key="articles",
+        title="Articles",
+        content="use a before consonant sounds",
+    )
+    await ContentChunkRepositoryImpl(session).upsert_many(
+        [EmbeddedEntry(entry, fake_embedding("Articles"), MODEL)]
+    )
+    client = McpToolClient(server_url, TOKEN)
+
+    rules = await client.search_grammar_reference(["articles"])
+    scenario = await client.search_scenario_content("job_interview", "anything", 5)
+
+    assert [rule.skill_key for rule in rules] == ["articles"]
+    assert scenario == []
+
+
+@pytest.mark.asyncio
+async def test_a_wrong_token_is_reported_as_unavailable(
+    server_url: str, user_id: uuid.UUID
+) -> None:
+    with pytest.raises(McpUnavailableError):
+        await McpToolClient(server_url, "not-the-token").get_active_weaknesses(user_id)
+
+
+@pytest.mark.asyncio
+async def test_an_unreachable_server_is_reported_as_unavailable(
+    user_id: uuid.UUID,
+) -> None:
+    with pytest.raises(McpUnavailableError):
+        await McpToolClient("http://127.0.0.1:9/mcp", TOKEN).get_active_weaknesses(
+            user_id
+        )

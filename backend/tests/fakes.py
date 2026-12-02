@@ -18,6 +18,9 @@ from analysis.schemas import (
 from llm.client import ChatMessage
 from llm.exceptions import LLMResponseError, LLMUnavailableError
 from llm.embeddings import EMBEDDING_DIMENSIONS, EmbeddingDocument
+from mcp_server.exceptions import McpUnavailableError
+from mcp_server.schemas import ScenarioContent
+from mcp_server.tools import CadenceTools
 
 
 def reply_deltas(reply: str) -> list[str]:
@@ -183,5 +186,20 @@ class UnavailableEmbeddingClient(FakeEmbeddingClient):
 
 class HangingEmbeddingClient(FakeEmbeddingClient):
     async def embed_query(self, text: str) -> list[float]:
+        await asyncio.Event().wait()
+        raise AssertionError("unreachable")
+
+
+class UnavailableContentTools(CadenceTools):
+    async def search_scenario_content(
+        self, scenario_id: str, query: str, limit: int
+    ) -> list[ScenarioContent]:
+        raise McpUnavailableError()
+
+
+class HangingContentTools(CadenceTools):
+    async def search_scenario_content(
+        self, scenario_id: str, query: str, limit: int
+    ) -> list[ScenarioContent]:
         await asyncio.Event().wait()
         raise AssertionError("unreachable")

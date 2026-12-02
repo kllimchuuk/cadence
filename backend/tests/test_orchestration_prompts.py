@@ -1,25 +1,17 @@
-import uuid
-
 from orchestration.prompts import (
     build_analysis_system_instruction,
     build_grammar_triage_instruction,
     build_persona_system_prompt,
     build_scenario_content_query,
 )
-from persona.models import PersonaMemory
-from rag.entries import RetrievedChunk
+from mcp_server.schemas import PersonaMemoryView, ScenarioContent
 from rag.models import ContentChunk
 from scenarios.config import get_scenario
 from weaknesses.models import WeaknessRecord, WeaknessState
 
 
-def _persona_memory(facts: list[str]) -> PersonaMemory:
-    return PersonaMemory(
-        id=uuid.uuid4(),
-        user_id=uuid.uuid4(),
-        scenario_id="job_interview",
-        facts=facts,
-    )
+def _persona_memory(facts: list[str]) -> PersonaMemoryView:
+    return PersonaMemoryView(facts=facts)
 
 
 def test_the_prompt_names_the_scenarios_role_and_persona_and_goals() -> None:
@@ -59,8 +51,8 @@ def test_the_prompt_omits_the_memory_section_when_facts_are_empty() -> None:
     assert "remember" not in prompt.lower()
 
 
-def _chunk(title: str, content: str) -> RetrievedChunk:
-    return RetrievedChunk(title=title, content=content, skill_key=None, distance=0.0)
+def _chunk(title: str, content: str) -> ScenarioContent:
+    return ScenarioContent(title=title, content=content, distance=0.0)
 
 
 def test_the_prompt_lists_reference_content_inside_a_delimited_block() -> None:
