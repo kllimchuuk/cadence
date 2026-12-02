@@ -1,0 +1,200 @@
+import asyncio
+import uuid
+from collections.abc import AsyncIterator
+
+import httpx2
+import pytest
+import pytest_asyncio
+import uvicorn
+from mcp.client import Client
+from mcp.client.streamable_http import streamable_http_client
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from mcp_server.server import build_mcp_app
+from mcp_server.tools import CadenceTools
+from persona.repository import PersonaMemoryRepositoryImpl
+from rag.entries import ContentEntry, EmbeddedEntry
+from rag.models import Corpus
+from rag.repository import ContentChunkRepositoryImpl
+from users.repository import UserRepositoryImpl
+from weaknesses.models import WeaknessCategory
+from weaknesses.repository import WeaknessRecordRepositoryImpl
+
+from tests.fakes import FakeEmbeddingClient, fake_embedding
+
+TOKEN = "service-token"
+MODEL = "embedding-model"
+STARTUP_TIMEOUT_SECONDS = 5
+
+
+async def _create_user(session: AsyncSession, nickname: str) -> uuid.UUID:
+    user = await UserRepositoryImpl(session).create(
+        email=f"{nickname}@cadence.test",
+        first_name=nickname,
+        last_name="Learner",
+        nickname=nickname,
+        hashed_password="hashed",
+    )
+    return user.id
+
+
+@pytest_asyncio.fixture
+async def user_id(session: AsyncSession) -> uuid.UUID:
+    return await _create_user(session, "learner")
+
+
+@pytest_asyncio.fixture
+async def other_user_id(session: AsyncSession) -> uuid.UUID:
+    return await _create_user(session, "other")
+
+
+@pytest_asyncio.fixture
+async def server_url(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> AsyncIterator[str]:
+    tools = CadenceTools(session_factory, FakeEmbeddingClient(MODEL))
+    app = build_mcp_app(tools, TOKEN)
+    server = uvicorn.Server(
+        uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning")
+    )
+    task = asyncio.create_task(server.serve())
+    async with asyncio.timeout(STARTUP_TIMEOUT_SECONDS):
+        while not server.started:
+            await asyncio.sleep(0.01)
+    port = server.servers[0].sockets[0].getsockname()[1]
+    try:
+        yield f"http://127.0.0.1:{port}/mcp"
+    finally:
+        server.should_exit = True
+        await task
+
+
+def _headers(
+    token: str | None = TOKEN, user: uuid.UUID | None = None
+) -> dict[str, str]:
+    headers = {}
+    if token is not None:
+        headers["authorization"] = f"Bearer {token}"
+    if user is not None:
+        headers["x-user-id"] = str(user)
+    return headers
+
+
+async def _call(url: str, headers: dict[str, str], tool: str, arguments: dict):
+    async with httpx2.AsyncClient(headers=headers) as http:
+        async with Client(streamable_http_client(url, http_client=http)) as client:
+            return await client.call_tool(tool, arguments)
+
+
+@pytest.mark.asyncio
+async def test_a_request_without_the_service_token_is_rejected(server_url: str) -> None:
+    async with httpx2.AsyncClient() as http:
+        missing = await http.post(server_url, json={})
+        wrong = await http.post(
+            server_url, json={}, headers=_headers(token="not-the-token")
+        )
+
+    assert missing.status_code == 401
+    assert wrong.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_no_tool_takes_a_user_id_from_the_model(server_url: str) -> None:
+    async with httpx2.AsyncClient(headers=_headers()) as http:
+        async with Client(
+            streamable_http_client(server_url, http_client=http)
+        ) as client:
+            listed = await client.list_tools()
+
+    assert {tool.name for tool in listed.tools} == {
+        "search_scenario_content",
+        "search_grammar_reference",
+        "get_active_weaknesses",
+        "get_persona_memory",
+    }
+    for tool in listed.tools:
+        assert "user_id" not in tool.input_schema.get("properties", {})
+
+
+@pytest.mark.asyncio
+async def test_active_weaknesses_come_from_the_caller_in_the_header(
+    session: AsyncSession,
+    server_url: str,
+    user_id: uuid.UUID,
+    other_user_id: uuid.UUID,
+) -> None:
+    await WeaknessRecordRepositoryImpl(session).create(
+        user_id, WeaknessCategory.GRAMMAR, "irregular_past_forms"
+    )
+
+    mine = await _call(server_url, _headers(user=user_id), "get_active_weaknesses", {})
+    theirs = await _call(
+        server_url, _headers(user=other_user_id), "get_active_weaknesses", {}
+    )
+
+    assert not mine.is_error
+    assert mine.structured_content["result"][0]["skill_key"] == "irregular_past_forms"
+    assert not theirs.is_error
+    assert theirs.structured_content["result"] == []
+
+
+@pytest.mark.asyncio
+async def test_persona_memory_comes_from_the_caller_in_the_header(
+    session: AsyncSession,
+    server_url: str,
+    user_id: uuid.UUID,
+    other_user_id: uuid.UUID,
+) -> None:
+    await PersonaMemoryRepositoryImpl(session).create(
+        user_id, "job_interview", ["Works as a nurse"]
+    )
+    arguments = {"scenario_id": "job_interview"}
+
+    mine = await _call(
+        server_url, _headers(user=user_id), "get_persona_memory", arguments
+    )
+    theirs = await _call(
+        server_url, _headers(user=other_user_id), "get_persona_memory", arguments
+    )
+
+    assert mine.structured_content["result"] == {"facts": ["Works as a nurse"]}
+    assert theirs.structured_content["result"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("user_header", [None, "not-a-uuid"])
+async def test_a_learner_tool_without_a_valid_caller_is_an_error(
+    server_url: str, user_header: str | None
+) -> None:
+    headers = _headers()
+    if user_header is not None:
+        headers["x-user-id"] = user_header
+
+    result = await _call(server_url, headers, "get_active_weaknesses", {})
+
+    assert result.is_error
+
+
+@pytest.mark.asyncio
+async def test_corpus_tools_need_the_token_but_no_caller(
+    session: AsyncSession, server_url: str
+) -> None:
+    entry = ContentEntry(
+        corpus=Corpus.SCENARIO_CONTENT,
+        scenario_id="job_interview",
+        title="Experience",
+        content="ask about experience",
+    )
+    await ContentChunkRepositoryImpl(session).upsert_many(
+        [EmbeddedEntry(entry, fake_embedding("Experience ask about experience"), MODEL)]
+    )
+
+    result = await _call(
+        server_url,
+        _headers(),
+        "search_scenario_content",
+        {"scenario_id": "job_interview", "query": "experience", "limit": 5},
+    )
+
+    assert not result.is_error
+    assert result.structured_content["result"][0]["title"] == "Experience"
