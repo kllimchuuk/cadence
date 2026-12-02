@@ -1,8 +1,11 @@
 import hmac
+import logging
 import uuid
+from typing import Annotated
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.context import Context
+from pydantic import Field
 from starlette.applications import Starlette
 from starlette.datastructures import Headers
 from starlette.responses import JSONResponse
@@ -16,8 +19,18 @@ from mcp_server.schemas import (
     ScenarioContent,
 )
 from mcp_server.tools import CadenceTools
+from weaknesses.skill_keys import GrammarSkillKey
 
 CALLER_HEADER = "x-user-id"
+MAX_SKILL_KEYS = 10
+MAX_CONTENT_LIMIT = 20
+
+logger = logging.getLogger(__name__)
+
+SkillKeys = Annotated[
+    list[GrammarSkillKey], Field(min_length=1, max_length=MAX_SKILL_KEYS)
+]
+ContentLimit = Annotated[int, Field(ge=1, le=MAX_CONTENT_LIMIT)]
 
 
 class ServiceTokenMiddleware:
@@ -43,28 +56,72 @@ def caller_of(ctx: Context) -> uuid.UUID:
         raise MissingCallerError()
 
 
+def log_call(tool: str, user_id: uuid.UUID | None, **arguments: object) -> None:
+    logger.info("mcp tool=%s user=%s arguments=%s", tool, user_id, arguments)
+
+
 def build_mcp_server(tools: CadenceTools) -> MCPServer:
     server = MCPServer("cadence")
 
-    @server.tool()
+    @server.tool(
+        description=(
+            "Find realistic questions and phrases for one practice scenario, most "
+            "relevant to the query first. Use it to ground a role-play persona. "
+            "scenario_id is the scenario id such as job_interview."
+        )
+    )
     async def search_scenario_content(
-        scenario_id: str, query: str, limit: int = 10
+        scenario_id: str, query: str, limit: ContentLimit = 10
     ) -> list[ScenarioContent]:
+        log_call(
+            "search_scenario_content",
+            None,
+            scenario_id=scenario_id,
+            query_chars=len(query),
+            limit=limit,
+        )
         return await tools.search_scenario_content(scenario_id, query, limit)
 
-    @server.tool()
-    async def search_grammar_reference(skill_keys: list[str]) -> list[GrammarRuleView]:
-        return await tools.search_grammar_reference(skill_keys)
+    @server.tool(
+        description=(
+            "Get the grammar reference rules for the given skill keys, to explain "
+            "an error or a correct use from a real reference. Only keys from the "
+            "closed skill vocabulary are accepted; request a key only when the "
+            "learner's own words show it."
+        )
+    )
+    async def search_grammar_reference(
+        skill_keys: SkillKeys,
+    ) -> list[GrammarRuleView]:
+        keys = [key.value for key in skill_keys]
+        log_call("search_grammar_reference", None, skill_keys=keys)
+        return await tools.search_grammar_reference(keys)
 
-    @server.tool()
+    @server.tool(
+        description=(
+            "List the grammar skills currently tracked for the calling learner "
+            "(state active or probation) with their clean-use streaks. Takes no "
+            "arguments: the learner is identified by the connection."
+        )
+    )
     async def get_active_weaknesses(ctx: Context) -> list[ActiveWeakness]:
-        return await tools.get_active_weaknesses(caller_of(ctx))
+        user_id = caller_of(ctx)
+        log_call("get_active_weaknesses", user_id)
+        return await tools.get_active_weaknesses(user_id)
 
-    @server.tool()
+    @server.tool(
+        description=(
+            "Get the facts the persona remembers about the calling learner for one "
+            "scenario, or null when nothing is remembered yet. The learner is "
+            "identified by the connection."
+        )
+    )
     async def get_persona_memory(
         scenario_id: str, ctx: Context
     ) -> PersonaMemoryView | None:
-        return await tools.get_persona_memory(caller_of(ctx), scenario_id)
+        user_id = caller_of(ctx)
+        log_call("get_persona_memory", user_id, scenario_id=scenario_id)
+        return await tools.get_persona_memory(user_id, scenario_id)
 
     return server
 

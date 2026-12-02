@@ -3,22 +3,22 @@ import hashlib
 import math
 import re
 import sys
+import uuid
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 
 from analysis.schemas import (
     FluencyAssessment,
     FocusPoint,
-    GrammarTriage,
     PersonaFact,
     SessionAnalysisResult,
     SkillObservation,
     TaskCompletion,
 )
-from llm.client import ChatMessage
+from llm.client import ChatMessage, ToolCall, ToolExecutor, ToolSpec
 from llm.exceptions import LLMResponseError, LLMUnavailableError
 from llm.embeddings import EMBEDDING_DIMENSIONS, EmbeddingDocument
-from mcp_server.exceptions import McpUnavailableError
+from mcp_server.exceptions import McpToolError, McpUnavailableError
 from mcp_server.schemas import ScenarioContent
 from mcp_server.tools import CadenceTools
 
@@ -58,12 +58,15 @@ class FakeLLMClient:
         self,
         reply: str = "Tell me more.",
         analysis: SessionAnalysisResult | None = None,
-        triaged_skill_keys: list[str] | None = None,
+        tool_calls: list[ToolCall] | None = None,
     ) -> None:
         self._reply = reply
         self._analysis = analysis or analysis_result()
-        self._triage = GrammarTriage(skill_keys=triaged_skill_keys or [])
+        self._tool_calls = tool_calls or []
         self.requests: list[LLMRequest] = []
+        self.tool_results: list[dict] = []
+        self.tools_offered: list[str] = []
+        self.max_steps_seen: int | None = None
 
     async def stream(
         self, system_instruction: str, messages: Sequence[ChatMessage]
@@ -77,11 +80,24 @@ class FakeLLMClient:
         system_instruction: str,
         messages: Sequence[ChatMessage],
         schema: type,
-    ) -> SessionAnalysisResult | GrammarTriage:
+    ) -> SessionAnalysisResult:
         self.requests.append(LLMRequest(system_instruction, tuple(messages)))
-        if schema is GrammarTriage:
-            return self._triage
         return self._analysis
+
+    async def generate_with_tools(
+        self,
+        system_instruction: str,
+        messages: Sequence[ChatMessage],
+        tools: Sequence[ToolSpec],
+        execute: ToolExecutor,
+        max_steps: int,
+    ) -> str:
+        self.requests.append(LLMRequest(system_instruction, tuple(messages)))
+        self.tools_offered = [tool.name for tool in tools]
+        self.max_steps_seen = max_steps
+        for call in self._tool_calls[:max_steps]:
+            self.tool_results.append(await execute(call))
+        return ""
 
 
 class SequencedAnalysisLLMClient(FakeLLMClient):
@@ -94,11 +110,7 @@ class SequencedAnalysisLLMClient(FakeLLMClient):
         system_instruction: str,
         messages: Sequence[ChatMessage],
         schema: type,
-    ) -> SessionAnalysisResult | GrammarTriage:
-        if schema is GrammarTriage:
-            return await super().generate_structured(
-                system_instruction, messages, schema
-            )
+    ) -> SessionAnalysisResult:
         self.requests.append(LLMRequest(system_instruction, tuple(messages)))
         return next(self._analyses)
 
@@ -203,3 +215,38 @@ class HangingContentTools(CadenceTools):
     ) -> list[ScenarioContent]:
         await asyncio.Event().wait()
         raise AssertionError("unreachable")
+
+
+GRAMMAR_TOOL_SPEC = ToolSpec(
+    name="search_grammar_reference",
+    description="Look up grammar rules.",
+    input_schema={"type": "object"},
+)
+WEAKNESS_TOOL_SPEC = ToolSpec(
+    name="get_active_weaknesses",
+    description="List the skills tracked for the learner.",
+    input_schema={"type": "object"},
+)
+
+
+def grammar_lookup(*skill_keys: str, call_id: str = "call-1") -> ToolCall:
+    return ToolCall(
+        call_id, "search_grammar_reference", {"skill_keys": list(skill_keys)}
+    )
+
+
+class InProcessAnalysisTools(CadenceTools):
+    async def list_tools(self, names: Sequence[str]) -> list[ToolSpec]:
+        specs = [WEAKNESS_TOOL_SPEC, GRAMMAR_TOOL_SPEC]
+        return [spec for spec in specs if spec.name in names]
+
+    async def call_tool(self, name: str, arguments: dict, user_id: uuid.UUID) -> object:
+        if name == "get_active_weaknesses":
+            found = await self.get_active_weaknesses(user_id)
+        elif name == "search_grammar_reference":
+            if not isinstance(arguments.get("skill_keys"), list):
+                raise McpToolError(name)
+            found = await self.search_grammar_reference(arguments["skill_keys"])
+        else:
+            raise McpToolError(name)
+        return [item.model_dump(mode="json") for item in found]

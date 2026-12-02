@@ -10,7 +10,7 @@ from config import Settings
 from core.database import get_session_factory
 from llm.dependencies import get_llm_client_factory
 from llm.factory import LLMClientFactory
-from mcp_server.client import CadenceToolGateway, McpToolClient
+from mcp_server.client import AnalysisToolGateway, McpToolClient
 from orchestration.analysis_runner import SessionAnalysisRunner
 from orchestration.context import AnalysisRuntimeContext, ConversationRuntimeContext
 from orchestration.session_runner import SessionRunner
@@ -26,7 +26,7 @@ def get_analysis_graph(conn: HTTPConnection) -> CompiledStateGraph:
 
 def get_tool_gateway(
     settings: Annotated[Settings, Depends(get_settings)],
-) -> CadenceToolGateway:
+) -> AnalysisToolGateway:
     return McpToolClient(settings.MCP_SERVER_URL, settings.MCP_SERVICE_TOKEN)
 
 
@@ -35,7 +35,7 @@ def get_conversation_runtime_context(
     session_factory: Annotated[
         async_sessionmaker[AsyncSession], Depends(get_session_factory)
     ],
-    tools: Annotated[CadenceToolGateway, Depends(get_tool_gateway)],
+    tools: Annotated[AnalysisToolGateway, Depends(get_tool_gateway)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> ConversationRuntimeContext:
     return ConversationRuntimeContext(
@@ -51,7 +51,7 @@ def get_analysis_runtime_context(
     session_factory: Annotated[
         async_sessionmaker[AsyncSession], Depends(get_session_factory)
     ],
-    tools: Annotated[CadenceToolGateway, Depends(get_tool_gateway)],
+    tools: Annotated[AnalysisToolGateway, Depends(get_tool_gateway)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> AnalysisRuntimeContext:
     return AnalysisRuntimeContext(

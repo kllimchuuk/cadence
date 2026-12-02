@@ -1,12 +1,13 @@
 import uuid
 from collections.abc import Collection
-from typing import Protocol
+from typing import Any, Protocol
 
 import httpx2
 from mcp.client import Client
 from mcp.client.streamable_http import streamable_http_client
 from mcp.shared.exceptions import MCPError
 
+from llm.client import ToolSpec
 from mcp_server.exceptions import McpToolError, McpUnavailableError
 from mcp_server.schemas import (
     ActiveWeakness,
@@ -33,6 +34,14 @@ class CadenceToolGateway(Protocol):
     async def get_persona_memory(
         self, user_id: uuid.UUID, scenario_id: str
     ) -> PersonaMemoryView | None: ...
+
+
+class AnalysisToolGateway(CadenceToolGateway, Protocol):
+    async def list_tools(self, names: Collection[str]) -> list[ToolSpec]: ...
+
+    async def call_tool(
+        self, name: str, arguments: dict[str, Any], user_id: uuid.UUID
+    ) -> object: ...
 
 
 class McpToolClient:
@@ -69,17 +78,40 @@ class McpToolClient:
         )
         return None if result is None else PersonaMemoryView.model_validate(result)
 
-    async def _call(
-        self,
-        tool: str,
-        arguments: dict[str, object],
-        user_id: uuid.UUID | None = None,
+    async def list_tools(self, names: Collection[str]) -> list[ToolSpec]:
+        try:
+            async with httpx2.AsyncClient(headers=self._headers()) as http:
+                async with Client(
+                    streamable_http_client(self._url, http_client=http)
+                ) as client:
+                    listed = await client.list_tools()
+        except (httpx2.HTTPError, MCPError, OSError, ExceptionGroup) as error:
+            raise McpUnavailableError() from error
+        return [
+            ToolSpec(tool.name, tool.description or "", tool.input_schema)
+            for tool in listed.tools
+            if tool.name in names
+        ]
+
+    async def call_tool(
+        self, name: str, arguments: dict[str, Any], user_id: uuid.UUID
     ) -> object:
+        return await self._call(name, arguments, user_id)
+
+    def _headers(self, user_id: uuid.UUID | None = None) -> dict[str, str]:
         headers = {"authorization": f"Bearer {self._service_token}"}
         if user_id is not None:
             headers[CALLER_HEADER] = str(user_id)
+        return headers
+
+    async def _call(
+        self,
+        tool: str,
+        arguments: dict[str, Any],
+        user_id: uuid.UUID | None = None,
+    ) -> object:
         try:
-            async with httpx2.AsyncClient(headers=headers) as http:
+            async with httpx2.AsyncClient(headers=self._headers(user_id)) as http:
                 async with Client(
                     streamable_http_client(self._url, http_client=http)
                 ) as client:

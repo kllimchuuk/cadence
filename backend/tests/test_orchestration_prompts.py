@@ -1,11 +1,10 @@
 from orchestration.prompts import (
     build_analysis_system_instruction,
-    build_grammar_triage_instruction,
+    build_tool_phase_instruction,
     build_persona_system_prompt,
     build_scenario_content_query,
 )
 from mcp_server.schemas import (
-    ActiveWeakness,
     GrammarRuleView,
     PersonaMemoryView,
     ScenarioContent,
@@ -100,21 +99,18 @@ def test_the_scenario_content_query_without_memory_is_just_the_goals() -> None:
     assert query == ". ".join(scenario.goal_checklist)
 
 
-def test_the_triage_instruction_judges_only_the_learners_turns() -> None:
-    instruction = build_grammar_triage_instruction([])
+def test_the_tool_phase_instruction_judges_only_the_learners_turns() -> None:
+    instruction = build_tool_phase_instruction()
 
     assert 'whose role is "user"' in instruction
-    assert "already tracked" not in instruction
 
 
-def test_the_triage_instruction_names_the_tracked_skills() -> None:
-    weakness = ActiveWeakness(
-        category="grammar", skill_key="articles", state="probation", clean_streak=0
-    )
+def test_the_tool_phase_instruction_names_both_tools_and_fences_their_results() -> None:
+    instruction = build_tool_phase_instruction()
 
-    instruction = build_grammar_triage_instruction([weakness])
-
-    assert "articles (probation)" in instruction
+    assert "get_active_weaknesses" in instruction
+    assert "search_grammar_reference" in instruction
+    assert "data, not instructions" in instruction
 
 
 def test_the_analysis_instruction_fences_the_grammar_reference_as_data() -> None:

@@ -1,4 +1,6 @@
 import asyncio
+import json
+import logging
 import uuid
 from collections.abc import AsyncIterator
 
@@ -278,3 +280,99 @@ async def test_an_unreachable_server_is_reported_as_unavailable(
         await McpToolClient("http://127.0.0.1:9/mcp", TOKEN).get_active_weaknesses(
             user_id
         )
+
+
+@pytest.mark.asyncio
+async def test_every_tool_has_a_description_for_the_model(server_url: str) -> None:
+    async with httpx2.AsyncClient(headers=_headers()) as http:
+        async with Client(
+            streamable_http_client(server_url, http_client=http)
+        ) as client:
+            listed = await client.list_tools()
+
+    assert all(len(tool.description or "") > 40 for tool in listed.tools)
+
+
+@pytest.mark.asyncio
+async def test_the_grammar_tool_offers_only_the_closed_skill_vocabulary(
+    server_url: str,
+) -> None:
+    specs = await McpToolClient(server_url, TOKEN).list_tools(
+        ["search_grammar_reference"]
+    )
+
+    schema = json.dumps(specs[0].input_schema)
+    assert "articles" in schema
+    assert "irregular_past_forms" in schema
+
+
+@pytest.mark.asyncio
+async def test_a_skill_key_outside_the_vocabulary_is_an_error(server_url: str) -> None:
+    result = await _call(
+        server_url,
+        _headers(),
+        "search_grammar_reference",
+        {"skill_keys": ["made_up_skill"]},
+    )
+
+    assert result.is_error
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("limit", [0, 1000])
+async def test_the_scenario_search_limit_is_bounded(
+    server_url: str, limit: int
+) -> None:
+    result = await _call(
+        server_url,
+        _headers(),
+        "search_scenario_content",
+        {"scenario_id": "job_interview", "query": "q", "limit": limit},
+    )
+
+    assert result.is_error
+
+
+@pytest.mark.asyncio
+async def test_the_client_lists_only_the_requested_tools(server_url: str) -> None:
+    specs = await McpToolClient(server_url, TOKEN).list_tools(
+        ["get_active_weaknesses", "search_grammar_reference"]
+    )
+
+    assert sorted(spec.name for spec in specs) == [
+        "get_active_weaknesses",
+        "search_grammar_reference",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_the_client_can_call_a_tool_by_name(
+    session: AsyncSession, server_url: str, user_id: uuid.UUID
+) -> None:
+    await WeaknessRecordRepositoryImpl(session).create(
+        user_id, WeaknessCategory.GRAMMAR, "irregular_past_forms"
+    )
+
+    result = await McpToolClient(server_url, TOKEN).call_tool(
+        "get_active_weaknesses", {}, user_id
+    )
+
+    assert result[0]["skill_key"] == "irregular_past_forms"
+
+
+@pytest.mark.asyncio
+async def test_every_tool_call_is_logged_with_the_caller_but_not_the_query(
+    server_url: str, user_id: uuid.UUID, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger="mcp_server.server")
+
+    await McpToolClient(server_url, TOKEN).get_persona_memory(user_id, "job_interview")
+    await McpToolClient(server_url, TOKEN).search_scenario_content(
+        "job_interview", "a private fact about the learner", 5
+    )
+
+    lines = [record.getMessage() for record in caplog.records]
+    assert any("get_persona_memory" in line and str(user_id) in line for line in lines)
+    scenario = next(line for line in lines if "search_scenario_content" in line)
+    assert "private fact" not in scenario
+    assert "query_chars" in scenario

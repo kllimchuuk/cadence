@@ -1,0 +1,53 @@
+import uuid
+from typing import Any
+
+from llm.client import ToolCall
+from mcp_server.client import AnalysisToolGateway
+from mcp_server.exceptions import McpToolError
+from mcp_server.schemas import ActiveWeakness, GrammarRuleView
+
+WEAKNESSES_TOOL = "get_active_weaknesses"
+GRAMMAR_TOOL = "search_grammar_reference"
+ANALYSIS_TOOL_NAMES = (WEAKNESSES_TOOL, GRAMMAR_TOOL)
+
+
+class AnalysisToolRun:
+    def __init__(self, gateway: AnalysisToolGateway, user_id: uuid.UUID) -> None:
+        self._gateway = gateway
+        self._user_id = user_id
+        self._weaknesses: list[ActiveWeakness] | None = None
+        self._rules: dict[str, GrammarRuleView] = {}
+
+    async def execute(self, call: ToolCall) -> dict[str, Any]:
+        if call.name not in ANALYSIS_TOOL_NAMES:
+            return {
+                "error": f"Unknown tool {call.name}. "
+                f"Use one of: {', '.join(ANALYSIS_TOOL_NAMES)}."
+            }
+        try:
+            result = await self._gateway.call_tool(
+                call.name, call.arguments, self._user_id
+            )
+        except McpToolError as error:
+            return {"error": error.message}
+        self._remember(call.name, result)
+        return {"result": result}
+
+    async def complete(self) -> tuple[list[ActiveWeakness], list[GrammarRuleView]]:
+        if self._weaknesses is None:
+            self._weaknesses = await self._gateway.get_active_weaknesses(self._user_id)
+        missing = {weakness.skill_key for weakness in self._weaknesses} - set(
+            self._rules
+        )
+        if missing:
+            for rule in await self._gateway.search_grammar_reference(missing):
+                self._rules[rule.skill_key] = rule
+        return self._weaknesses, [self._rules[key] for key in sorted(self._rules)]
+
+    def _remember(self, name: str, result: object) -> None:
+        if name == WEAKNESSES_TOOL:
+            self._weaknesses = [ActiveWeakness.model_validate(item) for item in result]
+            return
+        for item in result:
+            rule = GrammarRuleView.model_validate(item)
+            self._rules[rule.skill_key] = rule

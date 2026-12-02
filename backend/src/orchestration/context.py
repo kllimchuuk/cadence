@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from llm.client import LLMClient
-from mcp_server.client import CadenceToolGateway
+from mcp_server.client import AnalysisToolGateway, CadenceToolGateway
 
 
 @dataclass
@@ -17,5 +17,5 @@ class ConversationRuntimeContext:
 @dataclass
 class AnalysisRuntimeContext:
     session_analysis_llm: LLMClient
-    tools: CadenceToolGateway
+    tools: AnalysisToolGateway
     session_factory: async_sessionmaker[AsyncSession]
