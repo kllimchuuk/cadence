@@ -96,4 +96,4 @@ Basis: owner's review comments on PR #14 ("in block try must be only one row", "
 
 The `try` rule counts statements, not lines: one statement that `black` wraps over several lines is allowed.
 
-Tightens: two new guard tests in one file, and three rules in `CLAUDE.md` (the "no bare `pass` stubs" fragment of the domain-errors rule is now covered by item 2 and was removed there).
+Tightens: two new guard tests in one file, and three rules in `CLAUDE.md` (the "no bare `pass` stubs" fragment of the domain-errors rule is now covered by item 2 and was removed there). The `reviewer` agent lists `test_python_code_shape.py` among the gate files, and the `invariants-check` structure list names the new rules, replacing its `pass`-only item.

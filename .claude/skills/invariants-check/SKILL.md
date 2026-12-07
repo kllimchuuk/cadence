@@ -24,7 +24,8 @@ Structure and safety checks that apply to every diff:
 
 - A router containing logic (loops, conditions, reshaping the response), a model carrying derived properties or calculations, or a service building `XRepositoryImpl(session)` by hand instead of `Depends(get_x_repository)`.
 - A repository that is not an ABC plus an `Impl`, or exposes generic CRUD it does not need.
-- An error that is not an `AppException` subclass with a code, or a bare `pass` stub.
+- An error that is not an `AppException` subclass with a code; a function body that is a bare `...` or `pass` (a contract method raises `NotImplementedError()`).
+- A `try` block holding more than one simple statement or a `with`, `for` or `if`; a function that does several things (the guard test covers the first, review judges the second).
 - A settings field with a default, or a model name that encodes a tier.
 - A second Alembic migration in one PR; a model missing from `core/registry.py`; a migration that does not match the models.
 - A comment in Python code (including one that explains why).
