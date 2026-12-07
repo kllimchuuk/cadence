@@ -3,7 +3,8 @@ import logging
 
 from langgraph.runtime import Runtime
 
-from llm.exceptions import LLMUnavailableError
+from mcp_server.exceptions import McpToolError, McpUnavailableError
+from mcp_server.schemas import PersonaMemoryView, ScenarioContent
 from orchestration.context import ConversationRuntimeContext
 from orchestration.prompts import (
     build_persona_system_prompt,
@@ -12,12 +13,6 @@ from orchestration.prompts import (
 )
 from orchestration.state import ConversationState
 from orchestration.streaming import stream_reply
-from persona.models import PersonaMemory
-from persona.repository import PersonaMemoryRepositoryImpl
-from persona.service import PersonaService
-from rag.entries import RetrievedChunk
-from rag.repository import ContentChunkRepositoryImpl
-from rag.service import ContentRetrievalService
 from scenarios.config import Scenario, get_scenario
 
 SCENARIO_CONTENT_LIMIT = 10
@@ -26,31 +21,27 @@ SCENARIO_CONTENT_TIMEOUT_SECONDS = 5
 logger = logging.getLogger(__name__)
 
 
-async def _load_persona_memory(
-    runtime: Runtime[ConversationRuntimeContext], state: ConversationState
-) -> PersonaMemory | None:
-    async with runtime.context.session_factory() as session:
-        return await PersonaService(PersonaMemoryRepositoryImpl(session)).get_memory(
-            state["user_id"], state["scenario_id"]
+async def _search_scenario_content(
+    runtime: Runtime[ConversationRuntimeContext],
+    scenario: Scenario,
+    persona_memory: PersonaMemoryView | None,
+) -> list[ScenarioContent]:
+    async with asyncio.timeout(SCENARIO_CONTENT_TIMEOUT_SECONDS):
+        return await runtime.context.tools.search_scenario_content(
+            scenario.id,
+            build_scenario_content_query(scenario, persona_memory),
+            SCENARIO_CONTENT_LIMIT,
         )
 
 
 async def _retrieve_reference_content(
     runtime: Runtime[ConversationRuntimeContext],
     scenario: Scenario,
-    persona_memory: PersonaMemory | None,
-) -> list[RetrievedChunk]:
+    persona_memory: PersonaMemoryView | None,
+) -> list[ScenarioContent]:
     try:
-        async with asyncio.timeout(SCENARIO_CONTENT_TIMEOUT_SECONDS):
-            async with runtime.context.session_factory() as session:
-                return await ContentRetrievalService(
-                    ContentChunkRepositoryImpl(session), runtime.context.embedder
-                ).search_scenario_content(
-                    scenario.id,
-                    build_scenario_content_query(scenario, persona_memory),
-                    SCENARIO_CONTENT_LIMIT,
-                )
-    except (LLMUnavailableError, TimeoutError):
+        return await _search_scenario_content(runtime, scenario, persona_memory)
+    except (McpUnavailableError, McpToolError, TimeoutError):
         logger.warning(
             "Scenario content unavailable; briefing %s without it",
             scenario.id,
@@ -63,7 +54,9 @@ async def briefing_node(
     state: ConversationState, *, runtime: Runtime[ConversationRuntimeContext]
 ) -> dict[str, object]:
     scenario = get_scenario(state["scenario_id"])
-    persona_memory = await _load_persona_memory(runtime, state)
+    persona_memory = await runtime.context.tools.get_persona_memory(
+        state["user_id"], state["scenario_id"]
+    )
     reference_content = await _retrieve_reference_content(
         runtime, scenario, persona_memory
     )

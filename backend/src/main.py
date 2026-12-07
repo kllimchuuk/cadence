@@ -12,7 +12,12 @@ from starlette.middleware.sessions import SessionMiddleware
 from auth.oauth import build_google_oauth
 from auth.router import router as auth_router
 from config import Settings, settings
-from core.database import build_engine, build_session_factory, psycopg_dsn
+from core.database import (
+    build_engine,
+    build_session_factory,
+    engine_disposed_on_exit,
+    psycopg_dsn,
+)
 from core.exceptions import AppException
 from llm.factory import LLMClientFactory
 from orchestration.checkpointer import prepare_checkpointer
@@ -41,24 +46,28 @@ async def warn_if_corpus_is_empty(app: FastAPI) -> None:
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+async def graphs_ready(app: FastAPI) -> AsyncIterator[None]:
     app_settings = app.state.settings
-    try:
-        async with AsyncConnectionPool(
-            conninfo=psycopg_dsn(app_settings.DATABASE_URL),
-            max_size=app_settings.CHECKPOINTER_POOL_MAX_SIZE,
-            open=False,
-            kwargs={"autocommit": True},
-        ) as pool:
-            checkpointer = await prepare_checkpointer(pool)
-            app.state.conversation_graph = build_conversation_graph(
-                checkpointer=checkpointer
-            )
-            app.state.analysis_graph = build_analysis_graph()
-            await warn_if_corpus_is_empty(app)
+    async with AsyncConnectionPool(
+        conninfo=psycopg_dsn(app_settings.DATABASE_URL),
+        max_size=app_settings.CHECKPOINTER_POOL_MAX_SIZE,
+        open=False,
+        kwargs={"autocommit": True},
+    ) as pool:
+        checkpointer = await prepare_checkpointer(pool)
+        app.state.conversation_graph = build_conversation_graph(
+            checkpointer=checkpointer
+        )
+        app.state.analysis_graph = build_analysis_graph()
+        await warn_if_corpus_is_empty(app)
+        yield
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    async with engine_disposed_on_exit(app.state.db_engine):
+        async with graphs_ready(app):
             yield
-    finally:
-        await app.state.db_engine.dispose()
 
 
 async def domain_exception_handler(

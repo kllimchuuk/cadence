@@ -1,7 +1,11 @@
 import asyncio
 
 from config import settings
-from core.database import build_engine, build_session_factory
+from core.database import (
+    build_engine,
+    build_session_factory,
+    engine_disposed_on_exit,
+)
 from llm.factory import LLMClientFactory
 from llm.retrying_embedding_client import RetryingEmbeddingClient
 from rag.corpus import load_corpus
@@ -17,7 +21,7 @@ async def main() -> None:
     llm_factory = LLMClientFactory(
         settings.GEMINI_API_KEY, settings.LLM_TIMEOUT_SECONDS
     )
-    try:
+    async with engine_disposed_on_exit(engine):
         async with build_session_factory(engine)() as session:
             service = ContentIngestionService(
                 ContentChunkRepositoryImpl(session),
@@ -31,8 +35,6 @@ async def main() -> None:
                 session.commit,
             )
             report = await service.ingest(load_corpus())
-    finally:
-        await engine.dispose()
     print(
         f"embedded={report.embedded} unchanged={report.unchanged} "
         f"removed={report.removed} batches={report.batches}"

@@ -93,7 +93,9 @@ Two corpora, both solving a real problem: (1) authentic scenario content per sce
 
 ## 9. MCP
 
-On the hot path (`briefing`) the four tools are deterministic calls made by the node itself, not LLM tool calling, which would double reply latency. LLM-driven tool calling belongs only in the cold `session_analysis`.
+`cadence-mcp-server` is a separate process (`python src/mcp_server/main.py`) on streamable HTTP with the four tools; the graph nodes are its clients (`mcp_server/client.py`). Every request carries the shared service token and, for learner data, a signed short-lived caller token; no tool takes a `user_id` from the model (I1).
+
+On the hot path (`briefing`) the tool calls are deterministic calls made by the node itself, not LLM tool calling, which would double reply latency. LLM-driven tool calling belongs only in the cold `session_analysis`: phase 1 is a capped loop in which the model picks its lookups (`get_active_weaknesses`, `search_grammar_reference`), phase 2 is the structured analysis. See DECISIONS 2026-12-02.
 
 ## 10. Roadmap
 
@@ -110,7 +112,7 @@ Deferred until a real trigger, not scheduled: episodic persona memory, an in-cha
 
 ## 11. Repository layout and rules
 
-Flat feature packages under `backend/src`, run with `PYTHONPATH=src`: `auth`, `users`, `practice`, `analysis`, `weaknesses`, `persona`, `progress`, `rag`, `scenarios`, `llm`, `orchestration`, `realtime`, `core`.
+Flat feature packages under `backend/src`, run with `PYTHONPATH=src`: `auth`, `users`, `practice`, `analysis`, `weaknesses`, `persona`, `progress`, `rag`, `scenarios`, `llm`, `mcp_server`, `orchestration`, `realtime`, `core`.
 
 1. A feature package holds `models.py`, `repository.py`, `service.py`, `schemas.py`, `exceptions.py` and `router.py` only when it exposes HTTP.
 2. Router -> service -> repository. Routers hold no logic, even `/health`. Services receive repositories through `Depends(get_x_repository)`, never by building `XRepositoryImpl(session)` in a dependency.
@@ -130,6 +132,8 @@ Flat feature packages under `backend/src`, run with `PYTHONPATH=src`: `auth`, `u
 | I1 | `test_a_session_is_not_visible_to_another_user`, `test_a_weakness_is_not_visible_to_another_user`, `test_a_persona_memory_is_not_visible_to_another_user`, `test_an_analysis_is_not_visible_to_another_user`, `test_progress_is_not_visible_to_another_user`; the AST guard `test_repositories_scope_by_user.py` |
 | I2, I3 | `test_enough_clean_sessions_advance_active_to_probation_to_mastered`, `test_an_error_reopens_a_mastered_weakness`; the Hypothesis properties in `test_weakness_state_properties.py` |
 | I5 | `test_a_failed_analysis_leaves_the_conversation_completed` |
+| I1 (MCP) | `test_active_weaknesses_come_from_the_caller_in_the_header`, `test_persona_memory_comes_from_the_caller_in_the_header`, `test_no_tool_takes_a_user_id_from_the_model`, `test_a_request_without_the_service_token_is_rejected`, `test_a_learner_tool_without_a_valid_caller_is_an_error`, `test_caller_token.py` |
+| I8 (MCP) | `test_a_skill_key_outside_the_vocabulary_is_an_error` |
 | I7 | `test_analysis_evidence.py`, e.g. `test_facts_are_checked_and_unquoted_items_are_dropped` |
 | I8 | `test_skill_keys.py`, `test_recording_an_error_with_an_unknown_skill_key_is_rejected` |
 | I9 | `test_a_rate_limit_or_server_error_is_reported_as_unavailable`, `test_briefing_recovers_from_a_transient_llm_failure`, `test_sdk_retries_are_disabled_so_only_ours_apply` |

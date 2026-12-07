@@ -9,7 +9,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from config import Settings
-from core.database import build_engine
+from core.database import build_engine, engine_disposed_on_exit
 from tests.helpers import alembic_config, drop_database, recreate_database
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
@@ -71,7 +71,7 @@ def throwaway_database(database_url: str) -> Iterator[str]:
 @pytest_asyncio.fixture
 async def session(migrated_schema: str) -> AsyncIterator[AsyncSession]:
     engine = build_engine(migrated_schema)
-    try:
+    async with engine_disposed_on_exit(engine):
         async with engine.connect() as connection:
             transaction = await connection.begin()
             async_session = AsyncSession(
@@ -84,8 +84,6 @@ async def session(migrated_schema: str) -> AsyncIterator[AsyncSession]:
             finally:
                 await async_session.close()
                 await transaction.rollback()
-    finally:
-        await engine.dispose()
 
 
 @pytest.fixture

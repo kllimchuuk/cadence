@@ -1,25 +1,19 @@
-import uuid
-
 from orchestration.prompts import (
     build_analysis_system_instruction,
-    build_grammar_triage_instruction,
+    build_tool_phase_instruction,
     build_persona_system_prompt,
     build_scenario_content_query,
 )
-from persona.models import PersonaMemory
-from rag.entries import RetrievedChunk
-from rag.models import ContentChunk
+from mcp_server.schemas import (
+    GrammarRuleView,
+    PersonaMemoryView,
+    ScenarioContent,
+)
 from scenarios.config import get_scenario
-from weaknesses.models import WeaknessRecord, WeaknessState
 
 
-def _persona_memory(facts: list[str]) -> PersonaMemory:
-    return PersonaMemory(
-        id=uuid.uuid4(),
-        user_id=uuid.uuid4(),
-        scenario_id="job_interview",
-        facts=facts,
-    )
+def _persona_memory(facts: list[str]) -> PersonaMemoryView:
+    return PersonaMemoryView(facts=facts)
 
 
 def test_the_prompt_names_the_scenarios_role_and_persona_and_goals() -> None:
@@ -59,8 +53,8 @@ def test_the_prompt_omits_the_memory_section_when_facts_are_empty() -> None:
     assert "remember" not in prompt.lower()
 
 
-def _chunk(title: str, content: str) -> RetrievedChunk:
-    return RetrievedChunk(title=title, content=content, skill_key=None, distance=0.0)
+def _chunk(title: str, content: str) -> ScenarioContent:
+    return ScenarioContent(title=title, content=content, distance=0.0)
 
 
 def test_the_prompt_lists_reference_content_inside_a_delimited_block() -> None:
@@ -105,23 +99,22 @@ def test_the_scenario_content_query_without_memory_is_just_the_goals() -> None:
     assert query == ". ".join(scenario.goal_checklist)
 
 
-def test_the_triage_instruction_judges_only_the_learners_turns() -> None:
-    instruction = build_grammar_triage_instruction([])
+def test_the_tool_phase_instruction_judges_only_the_learners_turns() -> None:
+    instruction = build_tool_phase_instruction()
 
     assert 'whose role is "user"' in instruction
-    assert "already tracked" not in instruction
 
 
-def test_the_triage_instruction_names_the_tracked_skills() -> None:
-    weakness = WeaknessRecord(skill_key="articles", state=WeaknessState.PROBATION)
+def test_the_tool_phase_instruction_names_both_tools_and_fences_their_results() -> None:
+    instruction = build_tool_phase_instruction()
 
-    instruction = build_grammar_triage_instruction([weakness])
-
-    assert "articles (probation)" in instruction
+    assert "get_active_weaknesses" in instruction
+    assert "search_grammar_reference" in instruction
+    assert "data, not instructions" in instruction
 
 
 def test_the_analysis_instruction_fences_the_grammar_reference_as_data() -> None:
-    chunk = ContentChunk(skill_key="articles", title="Articles", content="Use a.")
+    chunk = GrammarRuleView(skill_key="articles", title="Articles", content="Use a.")
 
     instruction = build_analysis_system_instruction(
         get_scenario("job_interview"), [chunk], []

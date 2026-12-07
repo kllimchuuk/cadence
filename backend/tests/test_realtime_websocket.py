@@ -11,9 +11,14 @@ from sqlalchemy import text
 from starlette.websockets import WebSocketDisconnect
 
 from config import Settings
-from core.database import build_engine, build_session_factory
+from core.database import (
+    build_engine,
+    build_session_factory,
+    engine_disposed_on_exit,
+)
 from llm.dependencies import get_llm_client_factory
 from main import create_app
+from orchestration.dependencies import get_tool_gateway
 from orchestration.nodes import conversing as conversing_node_module
 from practice.models import AnalysisStatus, LearningSession, SessionStatus
 from practice.repository import LearningSessionRepositoryImpl
@@ -30,8 +35,10 @@ from realtime.websocket import (
 from tests.fakes import (
     FailingAnalysisLLMClient,
     FailingLLMClient,
+    FakeEmbeddingClient,
     FakeLLMClient,
     FakeLLMClientFactory,
+    InProcessAnalysisTools,
     reply_deltas,
 )
 from tests.helpers import settings_kwargs
@@ -73,13 +80,11 @@ def _fetch_session(
 ) -> LearningSession | None:
     async def query() -> LearningSession | None:
         engine = build_engine(database_url)
-        try:
+        async with engine_disposed_on_exit(engine):
             async with build_session_factory(engine)() as session:
                 return await LearningSessionRepositoryImpl(session).get_by_id(
                     session_id, user_id
                 )
-        finally:
-            await engine.dispose()
 
     return asyncio.run(query())
 
@@ -87,14 +92,12 @@ def _fetch_session(
 def _checkpoint_count(database_url: str, session_id: uuid.UUID) -> int:
     async def query() -> int:
         engine = build_engine(database_url)
-        try:
+        async with engine_disposed_on_exit(engine):
             async with engine.connect() as connection:
                 return await connection.scalar(
                     text("SELECT count(*) FROM checkpoints WHERE thread_id = :id"),
                     {"id": str(session_id)},
                 )
-        finally:
-            await engine.dispose()
 
     return asyncio.run(query())
 
@@ -154,6 +157,9 @@ def client(migrated_schema: str) -> Iterator[TestClient]:
     app = create_app(settings)
     app.dependency_overrides[get_llm_client_factory] = lambda: FakeLLMClientFactory(
         FakeLLMClient("Great, tell me more.")
+    )
+    app.dependency_overrides[get_tool_gateway] = lambda: InProcessAnalysisTools(
+        app.state.session_factory, FakeEmbeddingClient()
     )
 
     with TestClient(app) as test_client:

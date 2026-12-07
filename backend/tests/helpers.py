@@ -9,7 +9,7 @@ from langgraph.types import Command
 from sqlalchemy import inspect, text
 from sqlalchemy.engine import Connection, make_url
 
-from core.database import build_engine
+from core.database import build_engine, engine_disposed_on_exit
 from core.registry import metadata
 from orchestration.checkpointer import is_checkpointer_table
 
@@ -37,6 +37,10 @@ def settings_kwargs(**overrides: str) -> dict[str, str]:
         "GEMINI_MODEL": "test-gemini-model",
         "GEMINI_EMBEDDING_MODEL": "test-gemini-embedding-model",
         "LLM_TIMEOUT_SECONDS": "30",
+        "MCP_SERVICE_TOKEN": "test-mcp-service-token",
+        "MCP_SERVER_URL": "http://127.0.0.1:8765/mcp",
+        "MCP_SERVER_HOST": "127.0.0.1",
+        "MCP_SERVER_PORT": "8765",
     }
     kwargs.update(overrides)
     return kwargs
@@ -54,11 +58,9 @@ async def _on_maintenance_database(url: str, statement: str) -> None:
     engine = build_engine(
         admin_url.render_as_string(hide_password=False)
     ).execution_options(isolation_level="AUTOCOMMIT")
-    try:
+    async with engine_disposed_on_exit(engine):
         async with engine.connect() as connection:
             await connection.execute(text(statement))
-    finally:
-        await engine.dispose()
 
 
 def drop_database(url: str) -> None:
@@ -76,11 +78,9 @@ def recreate_database(url: str) -> None:
 
 async def _read(url: str, reader) -> Any:
     engine = build_engine(url)
-    try:
+    async with engine_disposed_on_exit(engine):
         async with engine.connect() as connection:
             return await connection.run_sync(reader)
-    finally:
-        await engine.dispose()
 
 
 def table_names(url: str) -> list[str]:

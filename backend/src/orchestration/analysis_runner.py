@@ -57,18 +57,21 @@ class SessionAnalysisRunner:
                 learning_session.id, learning_session.user_id
             )
 
+    async def _write_status(
+        self, learning_session: LearningSession, analysis_status: AnalysisStatus
+    ) -> None:
+        async with self._session_factory() as session:
+            practice_service = PracticeService(LearningSessionRepositoryImpl(session))
+            await practice_service.record_analysis_status(
+                learning_session.id, learning_session.user_id, analysis_status
+            )
+            await session.commit()
+
     async def _record(
         self, learning_session: LearningSession, analysis_status: AnalysisStatus
     ) -> None:
         try:
-            async with self._session_factory() as session:
-                practice_service = PracticeService(
-                    LearningSessionRepositoryImpl(session)
-                )
-                await practice_service.record_analysis_status(
-                    learning_session.id, learning_session.user_id, analysis_status
-                )
-                await session.commit()
+            await self._write_status(learning_session, analysis_status)
         except Exception:
             logger.exception(
                 "Could not record the analysis status",
