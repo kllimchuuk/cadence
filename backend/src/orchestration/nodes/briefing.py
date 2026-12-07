@@ -21,18 +21,26 @@ SCENARIO_CONTENT_TIMEOUT_SECONDS = 5
 logger = logging.getLogger(__name__)
 
 
+async def _search_scenario_content(
+    runtime: Runtime[ConversationRuntimeContext],
+    scenario: Scenario,
+    persona_memory: PersonaMemoryView | None,
+) -> list[ScenarioContent]:
+    async with asyncio.timeout(SCENARIO_CONTENT_TIMEOUT_SECONDS):
+        return await runtime.context.tools.search_scenario_content(
+            scenario.id,
+            build_scenario_content_query(scenario, persona_memory),
+            SCENARIO_CONTENT_LIMIT,
+        )
+
+
 async def _retrieve_reference_content(
     runtime: Runtime[ConversationRuntimeContext],
     scenario: Scenario,
     persona_memory: PersonaMemoryView | None,
 ) -> list[ScenarioContent]:
     try:
-        async with asyncio.timeout(SCENARIO_CONTENT_TIMEOUT_SECONDS):
-            return await runtime.context.tools.search_scenario_content(
-                scenario.id,
-                build_scenario_content_query(scenario, persona_memory),
-                SCENARIO_CONTENT_LIMIT,
-            )
+        return await _search_scenario_content(runtime, scenario, persona_memory)
     except (McpUnavailableError, McpToolError, TimeoutError):
         logger.warning(
             "Scenario content unavailable; briefing %s without it",

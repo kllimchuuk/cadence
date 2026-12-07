@@ -57,9 +57,7 @@ def log_call(tool: str, user_id: uuid.UUID | None, **arguments: object) -> None:
     logger.info("mcp tool=%s user=%s arguments=%s", tool, user_id, arguments)
 
 
-def build_mcp_server(tools: CadenceTools, caller_tokens: CallerTokens) -> MCPServer:
-    server = MCPServer("cadence")
-
+def register_scenario_search(server: MCPServer, tools: CadenceTools) -> None:
     @server.tool(
         description=(
             "Find realistic questions and phrases for one practice scenario, most "
@@ -79,6 +77,8 @@ def build_mcp_server(tools: CadenceTools, caller_tokens: CallerTokens) -> MCPSer
         )
         return await tools.search_scenario_content(scenario_id, query, limit)
 
+
+def register_grammar_reference(server: MCPServer, tools: CadenceTools) -> None:
     @server.tool(
         description=(
             "Get the grammar reference rules for the given skill keys, to explain "
@@ -94,6 +94,10 @@ def build_mcp_server(tools: CadenceTools, caller_tokens: CallerTokens) -> MCPSer
         log_call("search_grammar_reference", None, skill_keys=keys)
         return await tools.search_grammar_reference(keys)
 
+
+def register_active_weaknesses(
+    server: MCPServer, tools: CadenceTools, caller_tokens: CallerTokens
+) -> None:
     @server.tool(
         description=(
             "List the grammar skills currently tracked for the calling learner "
@@ -106,6 +110,10 @@ def build_mcp_server(tools: CadenceTools, caller_tokens: CallerTokens) -> MCPSer
         log_call("get_active_weaknesses", user_id)
         return await tools.get_active_weaknesses(user_id)
 
+
+def register_persona_memory(
+    server: MCPServer, tools: CadenceTools, caller_tokens: CallerTokens
+) -> None:
     @server.tool(
         description=(
             "Get the facts the persona remembers about the calling learner for one "
@@ -120,6 +128,13 @@ def build_mcp_server(tools: CadenceTools, caller_tokens: CallerTokens) -> MCPSer
         log_call("get_persona_memory", user_id, scenario_id=scenario_id)
         return await tools.get_persona_memory(user_id, scenario_id)
 
+
+def build_mcp_server(tools: CadenceTools, caller_tokens: CallerTokens) -> MCPServer:
+    server = MCPServer("cadence")
+    register_scenario_search(server, tools)
+    register_grammar_reference(server, tools)
+    register_active_weaknesses(server, tools, caller_tokens)
+    register_persona_memory(server, tools, caller_tokens)
     return server
 
 

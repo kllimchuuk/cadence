@@ -1,6 +1,6 @@
 import uuid
-from collections.abc import Collection
-from typing import Any, Protocol
+from collections.abc import Awaitable, Callable, Collection
+from typing import Any, Protocol, TypeVar
 
 import httpx2
 from mcp.client import Client
@@ -18,31 +18,37 @@ from mcp_server.schemas import (
 )
 from mcp_server.server import CALLER_HEADER
 
+ResultT = TypeVar("ResultT")
+
 
 class CadenceToolGateway(Protocol):
     async def search_scenario_content(
         self, scenario_id: str, query: str, limit: int
-    ) -> list[ScenarioContent]: ...
+    ) -> list[ScenarioContent]:
+        raise NotImplementedError()
 
     async def search_grammar_reference(
         self, skill_keys: Collection[str]
-    ) -> list[GrammarRuleView]: ...
+    ) -> list[GrammarRuleView]:
+        raise NotImplementedError()
 
-    async def get_active_weaknesses(
-        self, user_id: uuid.UUID
-    ) -> list[ActiveWeakness]: ...
+    async def get_active_weaknesses(self, user_id: uuid.UUID) -> list[ActiveWeakness]:
+        raise NotImplementedError()
 
     async def get_persona_memory(
         self, user_id: uuid.UUID, scenario_id: str
-    ) -> PersonaMemoryView | None: ...
+    ) -> PersonaMemoryView | None:
+        raise NotImplementedError()
 
 
 class AnalysisToolGateway(CadenceToolGateway, Protocol):
-    async def list_tools(self, names: Collection[str]) -> list[ToolSpec]: ...
+    async def list_tools(self, names: Collection[str]) -> list[ToolSpec]:
+        raise NotImplementedError()
 
     async def call_tool(
         self, name: str, arguments: dict[str, Any], user_id: uuid.UUID
-    ) -> object: ...
+    ) -> object:
+        raise NotImplementedError()
 
 
 class McpToolClient:
@@ -83,14 +89,7 @@ class McpToolClient:
         return None if result is None else PersonaMemoryView.model_validate(result)
 
     async def list_tools(self, names: Collection[str]) -> list[ToolSpec]:
-        try:
-            async with httpx2.AsyncClient(headers=self._headers()) as http:
-                async with Client(
-                    streamable_http_client(self._url, http_client=http)
-                ) as client:
-                    listed = await client.list_tools()
-        except (httpx2.HTTPError, MCPError, OSError, ExceptionGroup) as error:
-            raise McpUnavailableError() from error
+        listed = await self._run(lambda client: client.list_tools())
         return [
             ToolSpec(tool.name, tool.description or "", tool.input_schema)
             for tool in listed.tools
@@ -114,14 +113,30 @@ class McpToolClient:
         arguments: dict[str, Any],
         user_id: uuid.UUID | None = None,
     ) -> object:
-        try:
-            async with httpx2.AsyncClient(headers=self._headers(user_id)) as http:
-                async with Client(
-                    streamable_http_client(self._url, http_client=http)
-                ) as client:
-                    result = await client.call_tool(tool, arguments)
-        except (httpx2.HTTPError, MCPError, OSError, ExceptionGroup) as error:
-            raise McpUnavailableError() from error
+        result = await self._run(
+            lambda client: client.call_tool(tool, arguments), user_id
+        )
         if result.is_error:
             raise McpToolError(tool)
         return (result.structured_content or {}).get("result")
+
+    async def _run(
+        self,
+        operation: Callable[[Client], Awaitable[ResultT]],
+        user_id: uuid.UUID | None = None,
+    ) -> ResultT:
+        try:
+            return await self._open_and_run(operation, user_id)
+        except (httpx2.HTTPError, MCPError, OSError, ExceptionGroup) as error:
+            raise McpUnavailableError() from error
+
+    async def _open_and_run(
+        self,
+        operation: Callable[[Client], Awaitable[ResultT]],
+        user_id: uuid.UUID | None,
+    ) -> ResultT:
+        async with httpx2.AsyncClient(headers=self._headers(user_id)) as http:
+            async with Client(
+                streamable_http_client(self._url, http_client=http)
+            ) as client:
+                return await operation(client)

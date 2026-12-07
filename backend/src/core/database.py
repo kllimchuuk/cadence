@@ -1,4 +1,5 @@
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from sqlalchemy import make_url
 from sqlalchemy.ext.asyncio import (
@@ -41,6 +42,14 @@ def psycopg_dsn(database_url: str) -> str:
     return url.render_as_string(hide_password=False)
 
 
+@asynccontextmanager
+async def engine_disposed_on_exit(engine: AsyncEngine) -> AsyncIterator[AsyncEngine]:
+    try:
+        yield engine
+    finally:
+        await engine.dispose()
+
+
 def get_session_factory(
     conn: HTTPConnection,
 ) -> async_sessionmaker[AsyncSession]:
@@ -51,7 +60,8 @@ async def get_db(conn: HTTPConnection) -> AsyncIterator[AsyncSession]:
     async with get_session_factory(conn)() as session:
         try:
             yield session
-            await session.commit()
         except Exception:
             await session.rollback()
             raise
+        else:
+            await session.commit()

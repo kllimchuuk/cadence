@@ -83,3 +83,13 @@ Basis: owner's decision in the session of 2026-12-02. SPEC §3 and §9 fix the f
    Supersedes: the earlier triage call (`GrammarTriage`) is removed.
 5. **Tool arguments are poka-yoke'd on the server.** `skill_keys` is typed with the closed vocabulary (`GrammarSkillKey`, so the schema carries an enum and an unknown key is an error, I8) and at most 10 items; the scenario search `limit` is 1 to 20. Every tool has a description written for the model. Every call is logged with the tool name and the caller, and the free-text `query` is logged only as its length. Basis: the OWASP MCP guidance (validate LLM-produced arguments, log every invocation without leaking content) and Anthropic's tool-design advice.
 6. **`google-genai` is capped at `<3`.** Its README now describes major version 3 with a changed default API version and advises pinning below 3.0.0; the project had `>=2.25.0` with no upper bound.
+
+## 2026-12-07 - Two code-shape rules from the review of PR #14
+
+Basis: owner's review comments on PR #14 ("in block try must be only one row", "split this function", "you should use clear error").
+
+1. **A `try` block holds one simple statement.** No `with`, `for`, `if` or a second statement inside it; the guarded step goes into its own function (`async with asyncio.timeout(...)` becomes `_await_within`, a unit of work around a session becomes `_write_status`). `test_python_code_shape.py` checks every file in `src`, `tests` and `migrations`. A shared `engine_disposed_on_exit` in `core/database.py` replaces the repeated `try: ... finally: await engine.dispose()`.
+   One behaviour changed on the way: `get_db` commits in an `else` clause, so a failing `commit` no longer goes through its own `rollback` call; closing the session rolls the transaction back.
+2. **A contract method raises `NotImplementedError()`; no function body is a bare `...` or `pass`.** The Protocols of `llm/client.py` already did this; the gateway Protocols of `mcp_server/client.py` used `...` and now follow them. The same guard test enforces it.
+
+Tightens: two new guard tests in one file, and a rule in `CLAUDE.md`.

@@ -17,10 +17,14 @@ def _is_transient(error: errors.APIError) -> bool:
     )
 
 
+async def _await_within(request: Awaitable[ResultT], timeout_seconds: float) -> ResultT:
+    async with asyncio.timeout(timeout_seconds):
+        return await request
+
+
 async def call_gemini(request: Awaitable[ResultT], timeout_seconds: float) -> ResultT:
     try:
-        async with asyncio.timeout(timeout_seconds):
-            return await request
+        return await _await_within(request, timeout_seconds)
     except TimeoutError as error:
         raise LLMUnavailableError(f"no response within {timeout_seconds}s") from error
     except errors.APIError as error:

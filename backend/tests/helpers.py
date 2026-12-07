@@ -9,7 +9,7 @@ from langgraph.types import Command
 from sqlalchemy import inspect, text
 from sqlalchemy.engine import Connection, make_url
 
-from core.database import build_engine
+from core.database import build_engine, engine_disposed_on_exit
 from core.registry import metadata
 from orchestration.checkpointer import is_checkpointer_table
 
@@ -58,11 +58,9 @@ async def _on_maintenance_database(url: str, statement: str) -> None:
     engine = build_engine(
         admin_url.render_as_string(hide_password=False)
     ).execution_options(isolation_level="AUTOCOMMIT")
-    try:
+    async with engine_disposed_on_exit(engine):
         async with engine.connect() as connection:
             await connection.execute(text(statement))
-    finally:
-        await engine.dispose()
 
 
 def drop_database(url: str) -> None:
@@ -80,11 +78,9 @@ def recreate_database(url: str) -> None:
 
 async def _read(url: str, reader) -> Any:
     engine = build_engine(url)
-    try:
+    async with engine_disposed_on_exit(engine):
         async with engine.connect() as connection:
             return await connection.run_sync(reader)
-    finally:
-        await engine.dispose()
 
 
 def table_names(url: str) -> list[str]:

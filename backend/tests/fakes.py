@@ -251,17 +251,25 @@ class InProcessAnalysisTools(CadenceTools):
 
     async def call_tool(self, name: str, arguments: dict, user_id: uuid.UUID) -> object:
         if name == "get_active_weaknesses":
-            found = await self.get_active_weaknesses(user_id)
-        elif name == "search_grammar_reference":
-            if not isinstance(arguments.get("skill_keys"), list):
-                raise McpToolError(name)
-            found = await self.search_grammar_reference(arguments["skill_keys"])
-        elif name == "get_persona_memory":
-            memory = await self.get_persona_memory(user_id, arguments["scenario_id"])
-            return None if memory is None else memory.model_dump(mode="json")
-        else:
+            return await self._dump(self.get_active_weaknesses(user_id))
+        if name == "search_grammar_reference":
+            return await self._dump(self._grammar_lookup(name, arguments))
+        if name == "get_persona_memory":
+            return await self._persona_memory(user_id, arguments["scenario_id"])
+        raise McpToolError(name)
+
+    async def _grammar_lookup(self, name: str, arguments: dict) -> list:
+        if not isinstance(arguments.get("skill_keys"), list):
             raise McpToolError(name)
-        return [item.model_dump(mode="json") for item in found]
+        return await self.search_grammar_reference(arguments["skill_keys"])
+
+    async def _persona_memory(self, user_id: uuid.UUID, scenario_id: str) -> object:
+        memory = await self.get_persona_memory(user_id, scenario_id)
+        return None if memory is None else memory.model_dump(mode="json")
+
+    @staticmethod
+    async def _dump(found) -> list:
+        return [item.model_dump(mode="json") for item in await found]
 
 
 class FlakyListToolsTools(InProcessAnalysisTools):

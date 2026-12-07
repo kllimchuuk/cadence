@@ -23,14 +23,21 @@ class AnalysisToolRun:
 
     async def execute(self, call: ToolCall) -> dict[str, Any]:
         if call.name not in ANALYSIS_TOOL_NAMES:
-            logger.info("analysis tool call refused name=%s", call.name)
-            return {
-                "error": f"Unknown tool {call.name}. "
-                f"Use one of: {', '.join(ANALYSIS_TOOL_NAMES)}."
-            }
+            return self._refuse(call)
         logger.info(
             "analysis tool call name=%s arguments=%s", call.name, call.arguments
         )
+        return await self._run_tool(call)
+
+    @staticmethod
+    def _refuse(call: ToolCall) -> dict[str, Any]:
+        logger.info("analysis tool call refused name=%s", call.name)
+        return {
+            "error": f"Unknown tool {call.name}. "
+            f"Use one of: {', '.join(ANALYSIS_TOOL_NAMES)}."
+        }
+
+    async def _run_tool(self, call: ToolCall) -> dict[str, Any]:
         try:
             result = await self._gateway.call_tool(
                 call.name, call.arguments, self._user_id

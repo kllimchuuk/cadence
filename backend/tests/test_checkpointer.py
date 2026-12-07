@@ -9,6 +9,15 @@ from orchestration.checkpointer import is_checkpointer_table, prepare_checkpoint
 CONCURRENT_WORKERS = 4
 
 
+async def _prepare_and_count(pools: list[AsyncConnectionPool]) -> tuple[int, int]:
+    await asyncio.gather(*(prepare_checkpointer(pool) for pool in pools))
+    async with pools[0].connection() as connection:
+        cursor = await connection.execute(
+            "SELECT count(*), count(DISTINCT v) FROM checkpoint_migrations"
+        )
+        return await cursor.fetchone()
+
+
 @pytest.mark.asyncio
 async def test_concurrent_workers_prepare_the_checkpointer_without_racing(
     throwaway_database: str,
@@ -25,12 +34,7 @@ async def test_concurrent_workers_prepare_the_checkpointer_without_racing(
         await pool.open()
 
     try:
-        await asyncio.gather(*(prepare_checkpointer(pool) for pool in pools))
-        async with pools[0].connection() as connection:
-            cursor = await connection.execute(
-                "SELECT count(*), count(DISTINCT v) FROM checkpoint_migrations"
-            )
-            applied, distinct = await cursor.fetchone()
+        applied, distinct = await _prepare_and_count(pools)
     finally:
         for pool in pools:
             await pool.close()

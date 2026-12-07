@@ -40,18 +40,20 @@ def _diagnose(response: types.GenerateContentResponse | None) -> str:
 
 def _inline_refs(node: Any, definitions: dict[str, Any]) -> Any:
     if isinstance(node, dict):
-        if "$ref" in node:
-            return _inline_refs(
-                definitions[node["$ref"].rsplit("/", 1)[-1]], definitions
-            )
-        return {
-            key: _inline_refs(value, definitions)
-            for key, value in node.items()
-            if key != "$defs"
-        }
+        return _inline_object(node, definitions)
     if isinstance(node, list):
         return [_inline_refs(item, definitions) for item in node]
     return node
+
+
+def _inline_object(node: dict[str, Any], definitions: dict[str, Any]) -> Any:
+    if "$ref" in node:
+        return _inline_refs(definitions[node["$ref"].rsplit("/", 1)[-1]], definitions)
+    return {
+        key: _inline_refs(value, definitions)
+        for key, value in node.items()
+        if key != "$defs"
+    }
 
 
 def _declarations(tools: Sequence[ToolSpec]) -> list[types.FunctionDeclaration]:
@@ -83,6 +85,21 @@ async def _answer_calls(
             )
         )
     return types.Content(role="user", parts=parts)
+
+
+def _tool_config(
+    system_instruction: str, tools: Sequence[ToolSpec]
+) -> types.GenerateContentConfig:
+    return types.GenerateContentConfig(
+        system_instruction=system_instruction,
+        tools=[types.Tool(function_declarations=_declarations(tools))],
+        tool_config=types.ToolConfig(
+            function_calling_config=types.FunctionCallingConfig(
+                mode=types.FunctionCallingConfigMode.AUTO
+            )
+        ),
+        automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+    )
 
 
 class GeminiClient:
@@ -148,34 +165,29 @@ class GeminiClient:
         execute: ToolExecutor,
         max_steps: int,
     ) -> str:
-        config = types.GenerateContentConfig(
-            system_instruction=system_instruction,
-            tools=[types.Tool(function_declarations=_declarations(tools))],
-            tool_config=types.ToolConfig(
-                function_calling_config=types.FunctionCallingConfig(
-                    mode=types.FunctionCallingConfigMode.AUTO
-                )
-            ),
-            automatic_function_calling=types.AutomaticFunctionCallingConfig(
-                disable=True
-            ),
-        )
+        config = _tool_config(system_instruction, tools)
         contents = _to_contents(messages)
         for _ in range(max_steps):
-            response = await call_gemini(
-                self._client.aio.models.generate_content(
-                    model=self._model, contents=contents, config=config
-                ),
-                self._timeout_seconds,
-            )
-            if not response.candidates or response.candidates[0].content is None:
-                raise LLMResponseError(f"no content ({_diagnose(response)})")
+            response = await self._generate_with_content(contents, config)
             calls = response.function_calls or []
             if not calls:
                 return response.text or ""
             contents.append(response.candidates[0].content)
             contents.append(await _answer_calls(calls, execute))
         return ""
+
+    async def _generate_with_content(
+        self, contents: list[types.Content], config: types.GenerateContentConfig
+    ) -> types.GenerateContentResponse:
+        response = await call_gemini(
+            self._client.aio.models.generate_content(
+                model=self._model, contents=contents, config=config
+            ),
+            self._timeout_seconds,
+        )
+        if not response.candidates or response.candidates[0].content is None:
+            raise LLMResponseError(f"no content ({_diagnose(response)})")
+        return response
 
     async def _next_chunk(
         self, chunks: AsyncIterator[types.GenerateContentResponse]

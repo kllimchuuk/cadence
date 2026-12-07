@@ -9,7 +9,13 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from config import Settings
-from core.database import build_engine, build_session_factory, get_db, psycopg_dsn
+from core.database import (
+    build_engine,
+    build_session_factory,
+    engine_disposed_on_exit,
+    get_db,
+    psycopg_dsn,
+)
 from main import create_app
 from tests.helpers import settings_kwargs
 from users.models import User
@@ -59,11 +65,9 @@ def client(migrated_schema: str) -> Iterator[TestClient]:
 def _run(url: str, statement: str) -> None:
     async def execute() -> None:
         engine = build_engine(url)
-        try:
+        async with engine_disposed_on_exit(engine):
             async with engine.begin() as connection:
                 await connection.execute(text(statement))
-        finally:
-            await engine.dispose()
 
     asyncio.run(execute())
 
@@ -71,14 +75,12 @@ def _run(url: str, statement: str) -> None:
 def _count(url: str, email: str) -> int:
     async def query() -> int:
         engine = build_engine(url)
-        try:
+        async with engine_disposed_on_exit(engine):
             async with engine.connect() as connection:
                 return await connection.scalar(
                     text("SELECT count(*) FROM users WHERE email = :email"),
                     {"email": email},
                 )
-        finally:
-            await engine.dispose()
 
     return asyncio.run(query())
 
@@ -103,7 +105,7 @@ def test_updated_at_moves_on_a_later_transaction(migrated_schema: str) -> None:
     async def scenario() -> tuple:
         engine = build_engine(migrated_schema)
         session_factory = build_session_factory(engine)
-        try:
+        async with engine_disposed_on_exit(engine):
             async with session_factory() as session:
                 user = await UserRepositoryImpl(session).create(
                     email="bumped@cadence.test",
@@ -123,8 +125,6 @@ def test_updated_at_moves_on_a_later_transaction(migrated_schema: str) -> None:
                 await session.commit()
                 await session.refresh(stored)
                 return created_at, first, stored.updated_at
-        finally:
-            await engine.dispose()
 
     created_at, first, second = asyncio.run(scenario())
     _run(migrated_schema, "TRUNCATE users CASCADE")

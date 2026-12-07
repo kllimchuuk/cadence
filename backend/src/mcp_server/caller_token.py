@@ -17,9 +17,17 @@ class CallerTokens:
         return self._serializer.dumps(str(user_id))
 
     def verify(self, token: str) -> uuid.UUID:
+        return self._parse(self._unsign(token))
+
+    def _unsign(self, token: str) -> str:
         try:
-            return uuid.UUID(
-                self._serializer.loads(token, max_age=self._max_age_seconds)
-            )
-        except (BadSignature, ValueError, TypeError) as error:
+            return self._serializer.loads(token, max_age=self._max_age_seconds)
+        except BadSignature as error:
+            raise MissingCallerError() from error
+
+    @staticmethod
+    def _parse(value: str) -> uuid.UUID:
+        try:
+            return uuid.UUID(value)
+        except ValueError as error:
             raise MissingCallerError() from error

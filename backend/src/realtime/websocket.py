@@ -176,18 +176,24 @@ class PracticeSessionSocket:
 
     async def _receive_client_message(self) -> ClientMessage:
         try:
-            async with asyncio.timeout(IDLE_TIMEOUT_SECONDS):
-                return await self._receive_first_valid_message()
+            return await self._receive_within_idle_timeout()
         except TimeoutError as error:
             raise PracticeSessionIdleError() from error
+
+    async def _receive_within_idle_timeout(self) -> ClientMessage:
+        async with asyncio.timeout(IDLE_TIMEOUT_SECONDS):
+            return await self._receive_first_valid_message()
 
     async def _receive_first_valid_message(self) -> ClientMessage:
         while True:
             try:
-                payload = await self._websocket.receive_json()
-                return CLIENT_MESSAGE_ADAPTER.validate_python(payload)
+                return await self._parse_client_message()
             except (ValidationError, JSONDecodeError):
                 await self._send(InvalidMessage())
+
+    async def _parse_client_message(self) -> ClientMessage:
+        payload = await self._websocket.receive_json()
+        return CLIENT_MESSAGE_ADAPTER.validate_python(payload)
 
     async def _send(self, message: BaseModel) -> None:
         await self._websocket.send_json(message.model_dump(mode="json"))

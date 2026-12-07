@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from analysis.repository import SessionAnalysisRepositoryImpl
 from analysis.schemas import LanguageFinding, SkillObservation
 from config import Settings
-from core.database import build_engine
+from core.database import build_engine, engine_disposed_on_exit
 from main import create_app
 from practice.models import AnalysisStatus, LearningSession, SessionStatus
 from practice.repository import LearningSessionRepositoryImpl
@@ -60,13 +60,11 @@ def user_id(client: TestClient) -> uuid.UUID:
 def seed(app_database_url: str, work: Callable[[AsyncSession], Awaitable[T]]) -> T:
     async def run() -> T:
         engine = build_engine(app_database_url)
-        try:
+        async with engine_disposed_on_exit(engine):
             async with async_sessionmaker(engine, expire_on_commit=False)() as session:
                 result = await work(session)
                 await session.commit()
                 return result
-        finally:
-            await engine.dispose()
 
     return asyncio.run(run())
 
