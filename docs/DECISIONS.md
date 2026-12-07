@@ -92,4 +92,8 @@ Basis: owner's review comments on PR #14 ("in block try must be only one row", "
    One behaviour changed on the way: `get_db` commits in an `else` clause, so a failing `commit` no longer goes through its own `rollback` call; closing the session rolls the transaction back.
 2. **A contract method raises `NotImplementedError()`; no function body is a bare `...` or `pass`.** The Protocols of `llm/client.py` already did this; the gateway Protocols of `mcp_server/client.py` used `...` and now follow them. The same guard test enforces it.
 
-Tightens: two new guard tests in one file, and a rule in `CLAUDE.md`.
+3. **A function does one thing.** The owner's "split this function" comments are the basis; there is no length threshold and no guard test, so the rule is judged in review. In this PR it split `_inline_refs`, `generate_with_tools`, `AnalysisToolRun.execute`, `build_mcp_server` and the fake `call_tool`. Pre-existing functions such as `ContentIngestionService.ingest` are not touched here.
+
+The `try` rule counts statements, not lines: one statement that `black` wraps over several lines is allowed.
+
+Tightens: two new guard tests in one file, and three rules in `CLAUDE.md` (the "no bare `pass` stubs" fragment of the domain-errors rule is now covered by item 2 and was removed there).

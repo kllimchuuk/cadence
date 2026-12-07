@@ -83,10 +83,10 @@ Python, FastAPI, SQLAlchemy 2 (async), Alembic, PostgreSQL 16 with pgvector, Lan
 
 - Layout and rules: SPEC §11. Router -> service -> repository; routers hold no logic, even `/health`. Services take repositories through `Depends(get_x_repository)`, never `XRepositoryImpl(session)` built by hand.
 - Repositories are always an ABC plus a `...Impl`, one pair per aggregate, exposing only the domain methods that aggregate needs. No repository is scoped to a user by default: learner-owned queries filter by `user_id` themselves, and `test_repositories_scope_by_user.py` fails otherwise. Unscoped bulk reads live only on `UserRepository`.
-- Domain errors are `AppException` subclasses with a code and a message; no bare `pass` stubs.
+- Domain errors are `AppException` subclasses with a code and a message.
 - Settings fields have no defaults; model names never encode a tier (`GEMINI_MODEL`).
 - No comments in Python code, including ones that explain why (`test_no_comments.py` fails otherwise). Explanations go to SPEC, DECISIONS, the PR or the commit message. Tool directives such as `# noqa` stay.
-- A `try` block holds one simple statement: no `with`, `for`, `if` and no second line inside it. Put the guarded step in its own function and call it from the `try`. A function does one thing; split one that does several. A contract method raises `NotImplementedError()`, never a bare `...` or `pass` (`test_python_code_shape.py` fails otherwise).
+- A `try` block holds one simple statement: no `with`, `for` or `if` and no second statement inside it. Put the guarded step in its own function and call it from the `try`. A function does one thing; split one that does several. A contract method raises `NotImplementedError()`, never a bare `...` or `pass` (`test_python_code_shape.py` fails otherwise).
 - Apply `kiss`-style restraint: no speculative abstraction; one developer. Extract duplication only at the third occurrence.
 - A module whose purpose is not obvious from its name is explained in the PR or moved somewhere that makes it obvious. Public classes carry no leading underscore.
 
