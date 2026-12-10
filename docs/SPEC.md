@@ -104,7 +104,8 @@ Built and merged into `main`: auth (email and password, Google OAuth), the domai
 | Slice | Content | Done when |
 |---|---|---|
 | S1 | `cadence-mcp-server` with the four tools; nodes become MCP clients | the tools are served over MCP and the briefing and analysis call them; I1 test for each tool |
-| S2 | Frontend: practice screen and dashboard | a user can run a session and see the weakness profile and trend |
+| S2a | Frontend dashboard: recommendation, scenario list, weakness profile, progress trend, session history | a user sees the weakness profile and trend and can pick any scenario |
+| S2b | Frontend practice screen over the WebSocket and the session detail page | a user can run a text session and read its analysis |
 | S3 | Voice: STT in, TTS out around the conversation service; vendor chosen when this slice starts | a spoken session produces the same transcript and analysis |
 | S4 | DeepEval and RAGAS, Langfuse tracing, a light guardrail in `Conversing` | golden-transcript regression and per-node cost and latency are measured |
 

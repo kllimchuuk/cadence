@@ -97,3 +97,12 @@ Basis: owner's review comments on PR #14 ("in block try must be only one row", "
 The `try` rule counts statements, not lines: one statement that `black` wraps over several lines is allowed.
 
 Tightens: two new guard tests in one file, and three rules in `CLAUDE.md` (the "no bare `pass` stubs" fragment of the domain-errors rule is now covered by item 2 and was removed there). The `reviewer` agent lists `test_python_code_shape.py` among the gate files, and the `invariants-check` structure list names the new rules, replacing its `pass`-only item.
+
+## 2026-12-10 - S2 is split in two and the dashboard trend uses Recharts
+
+Basis: owner's answers when S2 started ("new library", "better to split", text chat only).
+
+1. **S2 is two PRs.** S2a: the dashboard (recommendation, scenario list, weakness profile, progress trend, session history). S2b: the practice screen over the WebSocket and the session detail page. Each is shippable on its own; S2a needs no WebSocket client.
+2. **`recharts` for the trend chart.** Version 3.11.3 is the latest on npm on 2026-12-10 (`npm view recharts version`) and its peer range includes React 19 (`npm view recharts peerDependencies`). It brings `react-is` as a peer, added explicitly. Hand-written SVG was the alternative; a charting library is what a learner of the React ecosystem will meet again, and four small line charts do not justify maintaining axes and tooltips by hand.
+3. **The dashboard shows API values as they are.** Weakness states, trend direction and recommendation reasons come from the read API; the frontend never derives a state transition (I2) and never hides a scenario because of the recommendation (I10).
+4. **No frontend test runner yet.** S2a is checked with `npm run lint`, `npm run build` and a manual pass in the browser against the running backend; a runner is a separate dependency decision.
