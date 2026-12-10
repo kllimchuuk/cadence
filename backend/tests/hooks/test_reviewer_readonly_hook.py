@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 HOOK = (
-    Path(__file__).resolve().parents[2] / ".claude" / "hooks" / "reviewer_readonly.py"
+    Path(__file__).resolve().parents[3] / ".claude" / "hooks" / "reviewer_readonly.py"
 )
 BLOCK_MESSAGE = "Blocked by the reviewer read-only hook"
 

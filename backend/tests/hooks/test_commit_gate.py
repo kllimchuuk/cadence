@@ -8,7 +8,7 @@ from types import ModuleType
 
 import pytest
 
-HOOK = Path(__file__).resolve().parents[2] / ".claude" / "hooks" / "commit_gate.py"
+HOOK = Path(__file__).resolve().parents[3] / ".claude" / "hooks" / "commit_gate.py"
 
 
 def load_hook() -> ModuleType:

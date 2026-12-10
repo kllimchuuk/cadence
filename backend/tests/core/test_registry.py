@@ -3,7 +3,7 @@ from pathlib import Path
 import core.registry
 from core.base_model import Base
 
-SRC_DIR = Path(__file__).resolve().parents[1] / "src"
+SRC_DIR = Path(__file__).resolve().parents[2] / "src"
 
 
 def _model_modules() -> set[str]:

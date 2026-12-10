@@ -124,6 +124,7 @@ Flat feature packages under `backend/src`, run with `PYTHONPATH=src`: `auth`, `u
 8. Every model is imported in `core/registry.py`.
 9. Tests build the schema with `alembic upgrade head` against `TEST_DATABASE_URL` (a database ending in `_test`), each test inside a rolled-back transaction.
 10. Code has no comments at all (`test_no_comments.py`). Reasons go to this SPEC, DECISIONS, the PR or the commit message.
+11. Tests mirror `backend/src`: `backend/tests/<package>/test_<module>.py` (or a descriptive `test_<name>.py`), one folder per source package, chosen by the package of the module under test, not by the file name. Shared fakes and helpers (`conftest.py`, `fakes.py`, `helpers.py`) and `test_main.py` stay in `backend/tests/`. Tests that mirror no `src` package live in `guards/` (AST and style guards), `hooks/` (tests of `.claude/hooks`), `dashboard/` (the read API, which spans packages) and `core/test_migrations.py` (tests of `backend/migrations`).
 
 ## 12. Acceptance tests
 

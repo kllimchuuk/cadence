@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-SRC_DIR = Path(__file__).resolve().parents[1] / "src"
+SRC_DIR = Path(__file__).resolve().parents[2] / "src"
 LEARNER_OWNED = ("analysis", "persona", "practice", "progress", "weaknesses")
 OWNED_ENTITY_ARGUMENT = "record"
 USER_ARGUMENT = "user_id"
