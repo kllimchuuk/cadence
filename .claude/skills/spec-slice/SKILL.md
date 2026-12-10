@@ -9,7 +9,7 @@ Follow these steps in order. The slice list is in `docs/SPEC.md` §10; the rules
 
 1. **Read.** Open the slice in SPEC §10 and every section it names (§4 contracts, §5 invariants, §6-§9 behavior, §11 layout rules, §12 tests). Database and frontend rules load from `.claude/rules/` when you touch those files. If the SPEC is silent or wrong, stop and report "Decision needed" with a recommendation; do not guess.
 2. **Branch.** Run `git fetch origin`, then cut the branch from `origin/main`, named by commit type (`feat/mcp-server`). Never on `main`. Do not create a branch the owner did not ask for.
-3. **Test first.** Write the failing test for the behavior in `backend/tests/test_<module>.py`, against the real test database with fakes from `tests/fakes.py`. Run it and see it fail for the right reason.
+3. **Test first.** Write the failing test for the behavior in `backend/tests/<package>/test_<module>.py`, mirroring `backend/src/<package>`, against the real test database with fakes from `tests/fakes.py`. Run it and see it fail for the right reason.
 4. **Implement.** The smallest code that passes, following SPEC §11:
    - a feature package with `models`, `repository` (ABC + Impl), `service`, `schemas`, `exceptions`, and `router` only if it exposes HTTP;
    - learner-owned queries filter by `user_id`; routers hold no logic;
