@@ -139,7 +139,7 @@ Flat feature packages under `backend/src`, run with `PYTHONPATH=src`: `auth`, `u
 | I7 | `test_analysis_evidence.py`, e.g. `test_facts_are_checked_and_unquoted_items_are_dropped` |
 | I8 | `test_skill_keys.py`, `test_recording_an_error_with_an_unknown_skill_key_is_rejected` |
 | I9 | `test_a_rate_limit_or_server_error_is_reported_as_unavailable`, `test_briefing_recovers_from_a_transient_llm_failure`, `test_sdk_retries_are_disabled_so_only_ours_apply` |
-| I10 | `test_every_scenario_stays_listed_when_one_is_recommended` |
+| I10 | `test_every_scenario_stays_listed_when_one_is_recommended` (listing); S2b adds the start path |
 | I4, I6 | not yet pinned by a named test; the first review of each slice that touches them adds one |
 
 Other checks: `black --check`, `flake8` and the whole `pytest` suite are green.

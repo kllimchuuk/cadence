@@ -66,7 +66,7 @@ function MetricBody({
         {definition.format(metric.latest)}
       </p>
       <p className="text-xs text-muted-foreground">
-        {definition.unit}; earlier sessions averaged {definition.format(metric.baseline)}
+        {definition.unit}; previous three sessions averaged {definition.format(metric.baseline)}
       </p>
       <Badge variant={variant}>{label}</Badge>
     </div>
