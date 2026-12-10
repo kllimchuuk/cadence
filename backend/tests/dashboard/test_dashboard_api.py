@@ -19,7 +19,7 @@ from progress.repository import SessionProgressRepositoryImpl
 from progress.service import ProgressService
 from tests.fakes import analysis_result
 from tests.helpers import settings_kwargs
-from tests.test_auth_api import register_payload
+from tests.auth.test_auth_api import register_payload
 from users.repository import UserRepositoryImpl
 from weaknesses.models import WeaknessCategory, WeaknessState
 from weaknesses.repository import WeaknessRecordRepositoryImpl

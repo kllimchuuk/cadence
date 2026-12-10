@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-BACKEND = Path(__file__).resolve().parents[1]
+BACKEND = Path(__file__).resolve().parents[2]
 CODE = ("src", "tests", "migrations")
 DIRECTIVES = (
     "noqa",

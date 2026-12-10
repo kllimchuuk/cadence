@@ -8,7 +8,7 @@ from types import ModuleType
 
 import pytest
 
-REPOSITORY = Path(__file__).resolve().parents[2]
+REPOSITORY = Path(__file__).resolve().parents[3]
 HOOK = REPOSITORY / ".claude" / "hooks" / "format_python.py"
 BACKEND = REPOSITORY / "backend"
 
