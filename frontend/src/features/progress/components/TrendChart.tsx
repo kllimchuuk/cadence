@@ -67,9 +67,10 @@ export function TrendChart({ sessions }: { sessions: SessionProgress[] }) {
     )
   }
 
-  const points = [...sessions]
-    .sort((a, b) => a.created_at.localeCompare(b.created_at))
-    .map((session) => ({ ...session, date: formatDate(session.created_at) }))
+  const points = sessions.map((session) => ({
+    ...session,
+    date: formatDate(session.created_at),
+  }))
 
   return (
     <div className="grid gap-6 lg:grid-cols-2">

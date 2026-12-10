@@ -49,7 +49,7 @@ Server messages: `session_started`; per reply `assistant_delta`* then `assistant
 
 Each user turn resumes the graph from `interrupt()`. `end_session` asks for a graceful wind-down. A per-user active-session limit and an idle timeout apply.
 
-**HTTP surface (dashboard reads).** `GET /scenarios`, `GET /sessions`, `GET /sessions/{id}`, `GET /weaknesses`, `GET /progress`, plus the auth routes. `user_id` comes only from authentication.
+**HTTP surface (dashboard reads).** `GET /scenarios`, `GET /scenarios/recommendation`, `GET /sessions`, `GET /sessions/{id}`, `GET /weaknesses`, `GET /progress`, plus the auth routes. `user_id` comes only from authentication.
 
 ## 5. Invariants
 
@@ -104,8 +104,8 @@ Built and merged into `main`: auth (email and password, Google OAuth), the domai
 | Slice | Content | Done when |
 |---|---|---|
 | S1 | `cadence-mcp-server` with the four tools; nodes become MCP clients | the tools are served over MCP and the briefing and analysis call them; I1 test for each tool |
-| S2a | Frontend dashboard: recommendation, scenario list, weakness profile, progress trend, session history | a user sees the weakness profile and trend and can pick any scenario |
-| S2b | Frontend practice screen over the WebSocket and the session detail page | a user can run a text session and read its analysis |
+| S2a | Frontend dashboard: recommendation, scenario list, weakness profile, progress trend, session history | a user sees the weakness profile, the trend, the session history and every scenario, none hidden or disabled by the recommendation |
+| S2b | Frontend practice screen over the WebSocket and the session detail page | a user can pick any scenario, run a text session and read its analysis |
 | S3 | Voice: STT in, TTS out around the conversation service; vendor chosen when this slice starts | a spoken session produces the same transcript and analysis |
 | S4 | DeepEval and RAGAS, Langfuse tracing, a light guardrail in `Conversing` | golden-transcript regression and per-node cost and latency are measured |
 
@@ -139,7 +139,8 @@ Flat feature packages under `backend/src`, run with `PYTHONPATH=src`: `auth`, `u
 | I7 | `test_analysis_evidence.py`, e.g. `test_facts_are_checked_and_unquoted_items_are_dropped` |
 | I8 | `test_skill_keys.py`, `test_recording_an_error_with_an_unknown_skill_key_is_rejected` |
 | I9 | `test_a_rate_limit_or_server_error_is_reported_as_unavailable`, `test_briefing_recovers_from_a_transient_llm_failure`, `test_sdk_retries_are_disabled_so_only_ours_apply` |
-| I4, I6, I10 | not yet pinned by a named test; the first review of each slice that touches them adds one |
+| I10 | `test_every_scenario_stays_listed_when_one_is_recommended` |
+| I4, I6 | not yet pinned by a named test; the first review of each slice that touches them adds one |
 
 Other checks: `black --check`, `flake8` and the whole `pytest` suite are green.
 

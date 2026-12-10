@@ -28,9 +28,10 @@ export function ScenarioCard({ scenario }: { scenario: Scenario }) {
         </ul>
       </CardContent>
       <CardFooter>
-        <Button disabled title="The practice screen arrives in the next update">
-          Start
-        </Button>
+        <Button disabled>Start</Button>
+        <p className="ml-3 text-xs text-muted-foreground">
+          Practice opens in the next update
+        </p>
       </CardFooter>
     </Card>
   )
