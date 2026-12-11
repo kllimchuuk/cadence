@@ -11,7 +11,7 @@ export function FirstConversationCard() {
           After your first analysed conversation you will see your weak spots
           and what to practise next. The charts follow after the second.
         </p>
-        <p>Every scenario below is open to you, in any order.</p>
+        <p>Every scenario below will be open to you, in any order.</p>
       </CardContent>
     </Card>
   )

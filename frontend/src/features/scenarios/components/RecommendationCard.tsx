@@ -14,8 +14,7 @@ export function RecommendationCard({
   if (!scenario) {
     return (
       <p className="text-sm text-muted-foreground">
-        No recommendation yet. Pick any scenario below to start; once you have
-        practised, we will suggest what to work on next.
+        Nothing needs work right now. Pick any scenario below.
       </p>
     )
   }
