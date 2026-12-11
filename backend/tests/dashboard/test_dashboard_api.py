@@ -378,3 +378,24 @@ def test_the_recommendation_quotes_what_the_learner_really_said(
             "evidence": "Where you live now?",
         }
     ]
+
+
+def test_every_scenario_stays_listed_when_one_is_recommended(
+    client: TestClient, app_database_url: str, user_id: uuid.UUID
+) -> None:
+    listed_before = [scenario["id"] for scenario in client.get("/scenarios").json()]
+
+    async def work(session: AsyncSession) -> None:
+        await WeaknessRecordRepositoryImpl(session).create(
+            user_id, WeaknessCategory.GRAMMAR, "question_word_order"
+        )
+
+    seed(app_database_url, work)
+
+    recommended = client.get("/scenarios/recommendation").json()["scenario"]
+    listed_after = [scenario["id"] for scenario in client.get("/scenarios").json()]
+
+    assert recommended is not None
+    assert recommended["id"] in listed_after
+    assert listed_after == listed_before
+    assert len(listed_after) == 6
