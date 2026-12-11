@@ -73,7 +73,7 @@ export function TrendChart({ sessions }: { sessions: SessionProgress[] }) {
   }))
 
   return (
-    <div className="grid gap-6 lg:grid-cols-2">
+    <div className="grid gap-6">
       <MetricChart
         title="Issues per 100 words you said"
         points={points}

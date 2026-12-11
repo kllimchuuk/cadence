@@ -75,7 +75,7 @@ function MetricBody({
 
 export function TrendSummary({ trend }: { trend: ProgressTrend }) {
   return (
-    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    <div className="grid gap-4 sm:grid-cols-2">
       {METRICS.map((definition) => (
         <Card key={definition.key}>
           <CardHeader>

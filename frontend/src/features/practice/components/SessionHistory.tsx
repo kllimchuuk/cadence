@@ -21,14 +21,6 @@ interface SessionHistoryProps {
 }
 
 export function SessionHistory({ sessions, scenarios }: SessionHistoryProps) {
-  if (sessions.length === 0) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        No conversations yet.
-      </p>
-    )
-  }
-
   const roles = new Map(scenarios.map((scenario) => [scenario.id, scenario.role]))
 
   return (

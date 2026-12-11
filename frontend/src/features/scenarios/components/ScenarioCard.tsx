@@ -1,4 +1,3 @@
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   Card,
@@ -15,17 +14,24 @@ export function ScenarioCard({ scenario }: { scenario: Scenario }) {
     <Card className="h-full">
       <CardHeader>
         <CardTitle className="first-letter:uppercase">{scenario.role}</CardTitle>
-        <CardDescription>{scenario.persona}</CardDescription>
-      </CardHeader>
-      <CardContent className="flex-1 space-y-3">
-        <Badge variant="outline" className="capitalize">
+        <CardDescription className="capitalize">
           {scenario.difficulty}
-        </Badge>
-        <ul className="list-disc space-y-1 pl-4 text-sm text-muted-foreground">
-          {scenario.goal_checklist.map((goal) => (
-            <li key={goal}>{goal}</li>
-          ))}
-        </ul>
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex-1">
+        <details>
+          <summary className="cursor-pointer text-sm font-medium">
+            Persona and goals
+          </summary>
+          <div className="mt-3 space-y-3 text-muted-foreground">
+            <p>{scenario.persona}</p>
+            <ul className="list-disc space-y-1 pl-4">
+              {scenario.goal_checklist.map((goal) => (
+                <li key={goal}>{goal}</li>
+              ))}
+            </ul>
+          </div>
+        </details>
       </CardContent>
       <CardFooter>
         <Button disabled>Start</Button>
